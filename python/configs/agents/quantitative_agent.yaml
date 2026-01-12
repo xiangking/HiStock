@@ -1,0 +1,23 @@
+# ============================================
+# Factor Agent Configuration (FactorAgent)
+# ============================================
+# Factor analysis, quantitative scoring, and stock evaluation
+# using fundamental and technical factors.
+# ============================================
+
+name: "Factor Agent"
+enabled: true
+
+# Model Configuration
+models:
+  primary:
+    model_id: "deepseek-chat"
+    provider: "deepseek"
+    
+    provider_models:
+      openrouter: "deepseek/deepseek-chat"
+      siliconflow: "deepseek-ai/DeepSeek-R1-Distill-Qwen-32B"
+
+    parameters:
+      temperature: 0.3
+      max_tokens: 4096

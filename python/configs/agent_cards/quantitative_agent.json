@@ -1,0 +1,59 @@
+{
+  "name": "FactorAgent",
+  "display_name": "Factor Analysis Agent",
+  "url": "http://localhost:8101",
+  "description": "Factor Analysis Agent for quantitative stock evaluation and scoring. Supports fundamental factors (PE, PB, ROE, debt ratio, revenue growth) and technical factors (MA, RSI, volume). Use for: factor analysis, quantitative scoring, value/growth/quality analysis.",
+  "version": "1.0.0",
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": false
+  },
+  "skills": [
+    {
+      "id": "factor_evaluation",
+      "name": "Factor Evaluation",
+      "description": "Evaluate stock factor signals. Available factors: low_pe, low_pb, high_roe, value_stock, revenue_growth, profit_growth, low_debt, quality_stock, good_liquidity, high_growth, ma_bull, rsi_oversold.",
+      "examples": [
+        "Analyze 300502 with value_stock factor",
+        "Evaluate ROE factor for 600519",
+        "Is low_pe factor triggered for 000001?"
+      ],
+      "tags": ["factor", "analysis", "PE", "ROE", "quantitative"]
+    },
+    {
+      "id": "quantitative_scoring",
+      "name": "Quantitative Scoring",
+      "description": "Score stocks on Value, Growth, and Quality dimensions (0-100 scale)",
+      "examples": [
+        "Score 600519",
+        "Get quantitative rating for 300502"
+      ],
+      "tags": ["scoring", "rating", "quantitative"]
+    },
+    {
+      "id": "factor_reference",
+      "name": "Factor Reference",
+      "description": "List available factors and variables",
+      "examples": [
+        "What factors are available?",
+        "Show all value factors"
+      ],
+      "tags": ["reference", "help"]
+    }
+  ],
+  "enabled": true,
+  "metadata": {
+    "version": "1.0.0",
+    "author": "HiStock Team",
+    "tags": [
+      "quantitative",
+      "factor analysis",
+      "PE",
+      "PB",
+      "ROE",
+      "fundamental",
+      "technical"
+    ],
+    "local_agent_class": "histock.agents.quantitative_agent.core:QuantitativeAnalysisAgent"
+  }
+}

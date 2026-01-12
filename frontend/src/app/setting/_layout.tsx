@@ -1,0 +1,84 @@
+import { Brain, Cpu, Settings, Users } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { NavLink, Outlet, useLocation } from "react-router";
+import {
+  Item,
+  ItemContent,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { cn } from "@/lib/utils";
+
+export default function SettingLayout() {
+  const { t } = useTranslation();
+  const location = useLocation();
+
+  const settingNavItems = [
+    {
+      id: "models",
+      icon: Cpu,
+      label: t("settings.nav.models"),
+      path: "/setting",
+    },
+    {
+      id: "general",
+      icon: Settings,
+      label: t("settings.nav.general"),
+      path: "/setting/general",
+    },
+
+    {
+      id: "masters",
+      icon: Users,
+      label: "Master Agents",
+      path: "/setting/masters",
+    },
+  ];
+
+  return (
+    <div className="flex size-full overflow-hidden bg-muted">
+      {/* Left navigation */}
+      <aside className="flex w-52 flex-col gap-4 rounded-tl-xl rounded-bl-xl bg-card px-6 py-8">
+        <div className="flex flex-col gap-4">
+          <h2 className="font-bold text-foreground text-xl">
+            {t("settings.title")}
+          </h2>
+
+          <ItemGroup className="gap-1">
+            {settingNavItems.map((navItem) => {
+              const isActive = location.pathname === navItem.path;
+              const Icon = navItem.icon;
+
+              return (
+                <Item
+                  key={navItem.id}
+                  variant={isActive ? "muted" : "default"}
+                  size="sm"
+                  className={cn(
+                    "cursor-pointer px-3 py-2.5 hover:bg-accent/50",
+                  )}
+                  asChild
+                >
+                  <NavLink to={navItem.path}>
+                    <ItemMedia>
+                      <Icon className="size-5" />
+                    </ItemMedia>
+                    <ItemContent>
+                      <ItemTitle>{navItem.label}</ItemTitle>
+                    </ItemContent>
+                  </NavLink>
+                </Item>
+              );
+            })}
+          </ItemGroup>
+        </div>
+      </aside>
+
+      {/* Right content area */}
+      <main className="flex flex-1 overflow-hidden rounded-tr-xl rounded-br-xl bg-card">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

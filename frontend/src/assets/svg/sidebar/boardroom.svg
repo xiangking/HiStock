@@ -1,0 +1,25 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Left speech bubble with tail -->
+  <path d="M4 2C4 1.44772 4.44772 1 5 1H9C9.55228 1 10 1.44772 10 2V4C10 4.55228 9.55228 5 9 5H7L6 6.5V5H5C4.44772 5 4 4.55228 4 4V2Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  
+  <!-- Right speech bubble with tail -->
+  <path d="M14 2C14 1.44772 14.4477 1 15 1H19C19.5523 1 20 1.44772 20 2V4C20 4.55228 19.5523 5 19 5H18V6.5L17 5H15C14.4477 5 14 4.55228 14 4V2Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  
+  <!-- Left person - head -->
+  <circle cx="5" cy="11" r="2" stroke="currentColor" stroke-width="1.5"/>
+  <!-- Left person - shoulders -->
+  <path d="M2 16C2 14.3431 3.34315 13 5 13C6.65685 13 8 14.3431 8 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+  
+  <!-- Center person - head -->
+  <circle cx="12" cy="10" r="2.5" stroke="currentColor" stroke-width="1.5"/>
+  <!-- Center person - shoulders -->
+  <path d="M8.5 16C8.5 14.067 10.067 12.5 12 12.5C13.933 12.5 15.5 14.067 15.5 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+  
+  <!-- Right person - head -->
+  <circle cx="19" cy="11" r="2" stroke="currentColor" stroke-width="1.5"/>
+  <!-- Right person - shoulders -->
+  <path d="M16 16C16 14.3431 17.3431 13 19 13C20.6569 13 22 14.3431 22 16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+  
+  <!-- Curved meeting table -->
+  <path d="M2 18C2 17 4 16 12 16C20 16 22 17 22 18V20C22 21 20 22 12 22C4 22 2 21 2 20V18Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
