@@ -33,28 +33,73 @@
 
 ---
 
+![home_page](assets/home_page.png)
+
+
+
 ## ✨ 功能特性
 
 ### 🎯 多智能体投资辩论
 - **AI 董事会**: 由 AI 主持人主持的多轮辩论，多样化投资风格碰撞
-- **大师人设**: 10+ 预配置传奇投资者，包含独特的心理画像和策略
+
+- **大师人设**: 预配置巴菲特、木头姐、索罗斯、彼得·林奇等多位传奇投资者
+
 - **上下文感知对话**: 智能体相互回应，形成动态 "智囊团"
 
-### 📊 专业量化评分
-- **分位数评分**: 基于市场分布的相对评分 (0-100)
-- **加权因子**: 可配置 PE、ROE、负债率等因子权重
-- **多维度分析**: 价值、成长、质量三大维度，权重可自定义
-- **行业归一化**: 即将支持 - 行业内相对评分
+  ![boardroom](assets/boardroom.png)
 
-### 🔍 A股原生智能
+### 📊 量化因子分析智能体
+- **分位数评分**: 基于市场分布的相对评分 (0-100)，客观反映个股在全市场中的位置
+
+- **加权因子**: 可配置 PE、ROE、负债率等因子权重，支持个性化评分模型
+
+- **多维度分析**: 价值、成长、质量三大维度，权重可自定义
+
+- **行业归一化**: (开发中) 支持行业内相对评分，消除行业估值差异
+
+  ![factor_analysis](assets/factor_analysis.png)
+
+### 🔍 量化因子市场
 - **实时数据**: 集成 AkShare 和 BaoStock，获取行情、估值、新闻
+
 - **因子分析**: 技术指标 (MA, RSI, MACD) 和基本面指标 (PE/PB, ROE)
+
 - **自定义因子**: 使用公式 DSL 创建您自己的量化因子
 
-### 🛠️ 开发者友好
-- **UGC Agent 引擎**: 使用自然语言创建专业智能体
-- **流式 UI**: 实时辩论流，带进度指示器
-- **REST API**: 完整的 FastAPI 后端，含 OpenAPI 文档
+  ![market](assets/market.png)
+
+### 🧩 其他专项智能体
+- **新闻智能体**: 实时追踪市场动态，从海量资讯中提取关键利好利空分析
+
+  ![news_agent](assets/news_agent.png)
+  
+- **研究智能体**: 深度挖掘上市公司公告与财务报告，提供详尽的基本面研究支持
+
+  ![research_agent](assets/research_agent.png)
+  
+- **大师智能体**: 支持自定义人设，模拟传奇投资大师的思维方式与投资逻辑
+
+  ![master_agent](assets/master_agent.png)
+
+  ![yz_master_agent](assets/yz_master_agent.png)
+
+### ⚙️ 全面的设置管理
+- **模型管理**: 继承 **[ValueCell](https://github.com/ValueCell-ai/valuecell)** 的设置，支持配置 DeepSeek, OpenAI, Google 等多种模型，支持自定义 Base URL
+
+- **智能体配置**: 可视化配置智能体参数与提示词
+
+- **外观定制**: 红涨绿跌/绿涨红跌切换，满足不同市场习惯
+
+- **隐私保护**: 所有密钥存储在本地，一键恢复出厂设置
+
+  ![model_setting](assets/model_setting.png)
+
+  ![setting](assets/setting.png)
+
+### ⚡️ 极致用户体验
+- **流式响应**: 实时辩论流，带进度指示器，让思考过程可见
+- **深色模式**: 精心设计的深色/浅色主题，完美适配系统设置
+- **交互优化**: 针对 A 股用户习惯优化的界面操作流程
 
 ---
 
@@ -110,18 +155,17 @@ HiStock AI 支持多种大模型提供商：
 histock/
 ├── python/                    # 后端 (Python)
 │   └── histock/
-│       ├── agents/            # AI 智能体
-│       │   ├── masters/       # 投资大师人设
-│       │   ├── boardroom/     # 辩论室逻辑
-│       │   └── quantitative_agent/  # 因子分析
-│       ├── services/          # 核心服务
-│       │   ├── factor_service.py    # 因子评估引擎
-│       │   └── scoring_engine.py    # 量化评分引擎
+│       ├── agents/            # AI 智能体 (Master, Quantitative, News)
+│       ├── core/              # 核心框架 (Agent, Session, Message)
+│       ├── services/          # 业务服务 (Factor, Scoring, Stream)
+│       ├── server/            # FastAPI 应用与路由
 │       ├── adapters/          # 数据适配器 (AkShare, BaoStock)
-│       └── server/            # FastAPI 应用
+│       ├── config/            # 配置管理
+│       └── utils/             # 工具函数
 ├── frontend/                  # 前端 (React)
-│   ├── src/app/               # 页面 (辩论室、研究、设置)
-│   └── src/components/        # UI 组件
+│   ├── src/app/               # 应用路由与页面
+│   ├── src/components/        # UI 组件库
+│   └── src/lib/               # 前端工具库
 └── assets/                    # 品牌资源
 ```
 
@@ -130,7 +174,7 @@ histock/
 | 层级 | 技术 |
 |------|------|
 | 后端 | FastAPI, Agno Framework, SQLAlchemy |
-| 前端 | React Router 7, Vite, Tailwind CSS |
+| 前端 | React Router 7, Vite, Tailwind CSS, shadcn/ui, Zustand |
 | 数据 | AkShare, BaoStock, TA-Lib |
 | AI | 多智能体编排, SSE 流式传输 |
 

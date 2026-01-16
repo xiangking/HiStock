@@ -33,28 +33,74 @@
 
 ---
 
+![home_page](assets/home_page.png)
+
 ## ✨ Features
 
 ### 🎯 Multi-Agent Investment Debate
 - **AI Boardroom**: Multi-round debates moderated by an AI Host with diverse investment personas
-- **Master Personas**: 10+ pre-configured legendary investors with distinct strategies
+
+- **Master Personas**: Pre-configured legendary investors including Buffett, Wood, Soros, Lynch, and more
+
 - **Context-Aware Dialog**: Agents respond to each other, forming a dynamic "think tank"
 
-### � Professional Quantitative Scoring
-- **Percentile-Based Scoring**: Factors scored relative to market distribution (0-100)
-- **Weighted Factors**: Configurable weights for PE, ROE, Debt Ratio, etc.
-- **Multi-Dimension Analysis**: Value, Growth, Quality dimensions with customizable weights
-- **Industry Normalization**: Coming soon - relative scoring within industry sectors
+    ![boardroom](assets/boardroom.png)
 
-### 🔍 A-Share Native Intelligence
+### 📊 Quantitative Factor Analysis Agent
+- **Percentile-Based Scoring**: Factors scored relative to market distribution (0-100), objectively reflecting stock position
+
+- **Weighted Factors**: Configurable weights for PE, ROE, Debt Ratio, etc., supporting personalized scoring models
+
+- **Multi-Dimension Analysis**: Value, Growth, Quality dimensions with customizable weights
+
+- **Industry Normalization**: (In Development) Relative scoring within industry sectors to eliminate valuation bias
+
+    ![factor_analysis](assets/factor_analysis.png)
+
+### 🔍 Factor Market
 - **Real-Time Data**: Integrated with AkShare and BaoStock for quotes, valuations, and news
+
 - **Factor Analysis**: Technical indicators (MA, RSI, MACD) and fundamental metrics (PE/PB, ROE)
+
 - **Custom Factors**: Create your own quantitative factors using formula DSL
 
-### 🛠️ Developer-Friendly
-- **UGC Agent Engine**: Create specialized agents using natural language
-- **Streaming UI**: Real-time debate streaming with progress indicators
-- **REST API**: Full FastAPI backend with OpenAPI documentation
+    ![market](assets/market.png)
+
+### 🧩 Other Specialized Agents
+- **News Agent**: Tracks real-time market dynamics and extracts key bullish/bearish signals from massive information
+
+    ![news_agent](assets/news_agent.png)
+
+- **Research Agent**: Deep dives into company filings and financial reports to provide comprehensive fundamental analysis
+
+    ![research_agent](assets/research_agent.png)
+
+- **Master Agent**: Support custom personas, simulating the thinking style and investment logic of legendary investors
+
+    ![master_agent](assets/master_agent.png)
+
+    ![yz_master_agent](assets/yz_master_agent.png)
+
+  
+
+### ⚙️ Comprehensive Settings
+- **Model Management**: Configure DeepSeek, OpenAI, Google, and more with custom Base URL support
+
+- **Agent Configuration**: Visually configure agent parameters and prompts
+
+- **Appearance**: Red/Green up/down color switching to suit different market habits
+
+- **Privacy First**: All API keys stored locally, with one-click factory reset
+
+    ![model_setting](assets/model_setting.png)
+
+    ![setting](assets/setting.png)
+
+### ⚡️ Ultimate User Experience
+- **Streaming Response**: Real-time debate stream with progress indicators, making the thinking process visible
+- **Dark Mode**: Carefully designed Dark/Light themes that perfectly adapt to system settings
+- **Interaction Optimized**: Interface and workflows tailored for A-share investors
+
 
 ---
 
@@ -110,18 +156,17 @@ HiStock AI supports multiple LLM providers:
 histock/
 ├── python/                    # Backend (Python)
 │   └── histock/
-│       ├── agents/            # AI Agents
-│       │   ├── masters/       # Investment Master Personas
-│       │   ├── boardroom/     # Debate Room Logic
-│       │   └── quantitative_agent/  # Factor Analysis
-│       ├── services/          # Core Services
-│       │   ├── factor_service.py    # Factor Evaluation Engine
-│       │   └── scoring_engine.py    # Quantitative Scoring
+│       ├── agents/            # AI Agents (Master, Quantitative, News)
+│       ├── core/              # Core Framework (Agent, Session, Message)
+│       ├── services/          # Business Services (Factor, Scoring, Stream)
+│       ├── server/            # FastAPI Application & Routes
 │       ├── adapters/          # Data Adapters (AkShare, BaoStock)
-│       └── server/            # FastAPI Application
+│       ├── config/            # Configuration Management
+│       └── utils/             # Utility Functions
 ├── frontend/                  # Frontend (React)
-│   ├── src/app/               # Pages (Boardroom, Research, Settings)
-│   └── src/components/        # UI Components
+│   ├── src/app/               # App Routes & Pages
+│   ├── src/components/        # UI Components
+│   └── src/lib/               # Frontend Utilities
 └── assets/                    # Branding Assets
 ```
 
@@ -130,7 +175,7 @@ histock/
 | Layer | Technology |
 |-------|------------|
 | Backend | FastAPI, Agno Framework, SQLAlchemy |
-| Frontend | React Router 7, Vite, Tailwind CSS |
+| Frontend | React Router 7, Vite, Tailwind CSS, shadcn/ui, Zustand |
 | Data | AkShare, BaoStock, TA-Lib |
 | AI | Multi-Agent Orchestration, Streaming SSE |
 
