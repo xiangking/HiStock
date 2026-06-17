@@ -7,8 +7,6 @@ from typing import Iterable
 from histock.core.conversation.service import ConversationService
 from histock.core.event.buffer import ResponseBuffer, SaveItem
 from histock.core.event.factory import ResponseFactory
-from histock.core.event.router import RouteResult, handle_status_update
-from histock.core.task.models import Task
 from histock.core.types import BaseResponse
 
 
@@ -55,11 +53,6 @@ class EventResponseService:
 
         items = self._buffer.flush_task(conversation_id, thread_id, task_id)
         await self._persist_items(items)
-
-    async def route_task_status(self, task: Task, thread_id: str, event) -> RouteResult:
-        """Route a task status update without side-effects."""
-
-        return await handle_status_update(self._factory, task, thread_id, event)
 
     async def _persist_from_buffer(self, response: BaseResponse) -> None:
         items = self._buffer.ingest(response)

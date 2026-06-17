@@ -5,7 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from histock.core.agent.connect import RemoteConnections
+from histock.core.agent.runtime import (
+    LocalAgentRegistry,
+    LocalAgentRuntime,
+    get_local_agent_registry,
+    get_local_agent_runtime,
+)
 from histock.core.conversation import (
     ConversationManager,
     SQLiteConversationStore,
@@ -32,7 +37,8 @@ class AgentServiceBundle:
     inside the orchestrator itself.
     """
 
-    agent_connections: RemoteConnections
+    agent_registry: LocalAgentRegistry
+    agent_runtime: LocalAgentRuntime
     conversation_service: ConversationService
     event_service: EventResponseService
     task_service: TaskService
@@ -52,7 +58,8 @@ class AgentServiceBundle:
     ) -> "AgentServiceBundle":
         """Create a bundle, constructing any missing services with defaults."""
 
-        connections = RemoteConnections()
+        registry = get_local_agent_registry()
+        runtime = get_local_agent_runtime()
 
         if conversation_service is not None:
             conv_service = conversation_service
@@ -70,17 +77,18 @@ class AgentServiceBundle:
         )
         # Prefer the process-local singleton for task service
         t_service = get_task_service()
-        p_service = plan_service or PlanService(connections)
+        p_service = plan_service or PlanService(registry)
         sa_service = super_agent_service or SuperAgentService()
         executor = task_executor or TaskExecutor(
-            agent_connections=connections,
+            agent_runtime=runtime,
             task_service=t_service,
             event_service=event_service,
             conversation_service=conv_service,
         )
 
         return cls(
-            agent_connections=connections,
+            agent_registry=registry,
+            agent_runtime=runtime,
             conversation_service=conv_service,
             event_service=event_service,
             task_service=t_service,

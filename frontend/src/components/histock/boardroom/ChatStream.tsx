@@ -33,12 +33,15 @@ export function ChatStream({ messages }: ChatStreamProps) {
         <div className="flex flex-col space-y-6 p-4">
             {messages.map((msg, index) => {
                 const isHost = msg.agent_id === "host";
+                const messageKey = msg.timestamp
+                    ? `${msg.agent_id}-${msg.round_number}-${msg.timestamp}`
+                    : `${msg.agent_id}-${msg.round_number}-${index}`;
 
                 return (
                     <div
-                        key={index}
+                        key={messageKey}
                         className={cn(
-                            "flex gap-4 w-full max-w-3xl",
+                            "flex w-full max-w-3xl gap-4",
                             isHost ? "mx-auto justify-center" : ""
                         )}
                     >
@@ -52,7 +55,7 @@ export function ChatStream({ messages }: ChatStreamProps) {
                         <div
                             className={cn(
                                 "flex flex-col gap-2",
-                                isHost ? "items-center text-center w-full" : "flex-1"
+                                isHost ? "w-full items-center text-center" : "flex-1"
                             )}
                         >
                             <div className="flex items-center gap-2">
@@ -65,7 +68,7 @@ export function ChatStream({ messages }: ChatStreamProps) {
                                     </Badge>
                                 )}
                                 {msg.round_number > 0 && !isHost && (
-                                    <span className="text-xs text-muted-foreground">
+                                    <span className="text-muted-foreground text-xs">
                                         第 {msg.round_number} 轮
                                     </span>
                                 )}
@@ -73,20 +76,20 @@ export function ChatStream({ messages }: ChatStreamProps) {
 
                             <div
                                 className={cn(
-                                    "rounded-lg p-4 text-sm shadow-sm leading-relaxed",
+                                    "rounded-lg p-4 text-sm leading-relaxed shadow-sm",
                                     isHost
-                                        ? "bg-secondary/50 text-secondary-foreground w-full py-2"
-                                        : "bg-card border text-card-foreground"
+                                        ? "w-full bg-secondary/50 py-2 text-secondary-foreground"
+                                        : "border bg-card text-card-foreground"
                                 )}
                             >
-                                <div className="prose dark:prose-invert max-w-none text-sm break-words">
+                                <div className="prose dark:prose-invert max-w-none break-words text-sm">
                                     <ReactMarkdown remarkPlugins={[remarkGfm]}>
                                         {msg.content}
                                     </ReactMarkdown>
                                 </div>
                             </div>
 
-                            <span className="text-[10px] text-muted-foreground ml-1">
+                            <span className="ml-1 text-[10px] text-muted-foreground">
                                 {new Date(msg.timestamp).toLocaleTimeString()}
                             </span>
                         </div>

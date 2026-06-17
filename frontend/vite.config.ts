@@ -5,6 +5,7 @@ import createSvgSpritePlugin from "vite-plugin-svg-sprite";
 import tsconfigPaths from "vite-tsconfig-paths";
 
 const host = process.env.TAURI_DEV_HOST;
+const port = Number(process.env.VITE_DEV_SERVER_PORT ?? 1421);
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
@@ -73,19 +74,24 @@ export default defineConfig(async () => ({
   clearScreen: false,
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
-    port: 1420,
+    port,
     strictPort: true,
     host: host || false,
     hmr: host
       ? {
           protocol: "ws",
           host,
-          port: 1421,
+          port,
         }
       : undefined,
     watch: {
       // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      ignored: [
+        "**/.react-router/**",
+        "**/build/**",
+        "**/node_modules/.vite*/**",
+        "**/src-tauri/**",
+      ],
     },
   },
   resolve:

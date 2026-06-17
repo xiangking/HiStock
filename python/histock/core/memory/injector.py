@@ -1,7 +1,7 @@
 """
 Core memory injection utility.
 """
-from typing import List, Optional
+from typing import List
 import json
 from loguru import logger
 from agno.models.message import Message

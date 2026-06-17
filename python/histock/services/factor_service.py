@@ -1,11 +1,20 @@
-import pandas as pd
-import akshare as ak
-import talib
-import numpy as np
-from datetime import datetime
 import logging
+import os
 import re
-from typing import Dict, Any, Optional, Literal, Set, List
+from datetime import datetime
+from typing import Any, Dict, List, Literal, Optional, Set
+
+import numpy as np
+import pandas as pd
+import talib
+
+try:
+    import akshare as ak
+except ImportError:
+    ak = None
+
+from histock.market.service import get_local_market_data_service
+from histock.market.symbols import internal_to_tdx_symbol, tdx_to_internal_ticker
 from histock.utils.safe_eval import SafeEvaluator
 
 logger = logging.getLogger(__name__)
@@ -90,6 +99,100 @@ class FactorService:
         self._market_snapshot: Optional[pd.DataFrame] = None
         self._snapshot_timestamp: Optional[datetime] = None
         self._financial_cache: Dict[str, tuple[datetime, Dict[str, float]]] = {} # symbol -> (timestamp, data)
+
+    def _akshare_fallback_enabled(self) -> bool:
+        return os.getenv("HISTOCK_ENABLE_AKSHARE_FALLBACK", "").lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+
+    def _normalize_to_internal_ticker(self, symbol: str) -> Optional[str]:
+        raw = symbol.strip()
+        if not raw:
+            return None
+
+        if ":" in raw:
+            try:
+                internal_to_tdx_symbol(raw)
+                return raw.upper()
+            except ValueError:
+                return None
+
+        lowered = raw.lower()
+        if len(lowered) == 8 and lowered[:2] in {"sh", "sz", "bj"}:
+            try:
+                return tdx_to_internal_ticker(lowered)
+            except ValueError:
+                return None
+
+        code = raw
+        exchange = ""
+        if "." in raw:
+            code, suffix = raw.split(".", 1)
+            exchange = {
+                "SH": "SSE",
+                "SS": "SSE",
+                "SZ": "SZSE",
+                "BJ": "BSE",
+            }.get(suffix.upper(), "")
+
+        code = code.upper().replace("SH", "").replace("SZ", "").replace("BJ", "")
+        if not (len(code) == 6 and code.isdigit()):
+            return None
+
+        if not exchange:
+            if code.startswith(("5", "6", "9")):
+                exchange = "SSE"
+            elif code.startswith(("0", "1", "2", "3")):
+                exchange = "SZSE"
+            elif code.startswith(("4", "8")):
+                exchange = "BSE"
+            else:
+                return None
+
+        return f"{exchange}:{code}"
+
+    def _fetch_local_daily_data(self, symbol: str) -> pd.DataFrame:
+        internal_ticker = self._normalize_to_internal_ticker(symbol)
+        if not internal_ticker:
+            return pd.DataFrame()
+
+        try:
+            bars = get_local_market_data_service().get_historical_prices(
+                internal_ticker
+            )
+        except Exception as e:
+            logger.debug(f"Local daily data lookup failed for {symbol}: {e}")
+            return pd.DataFrame()
+
+        if not bars:
+            return pd.DataFrame()
+
+        df = pd.DataFrame(
+            [
+                {
+                    "date": bar.date,
+                    "open": bar.open,
+                    "close": bar.close,
+                    "high": bar.high,
+                    "low": bar.low,
+                    "volume": bar.volume,
+                    "turnover": bar.amount,
+                }
+                for bar in bars
+            ]
+        )
+        df["date"] = pd.to_datetime(df["date"])
+        df.set_index("date", inplace=True)
+        df.sort_index(inplace=True)
+
+        close = df["close"].replace(0, np.nan)
+        df["amplitude"] = ((df["high"] - df["low"]) / close) * 100
+        df["change_pct"] = df["close"].pct_change() * 100
+        df["turnover_rate"] = np.nan
+        return df
 
     def clear_cache(self):
         """Manually clear all data caches."""
@@ -181,7 +284,11 @@ class FactorService:
         self, symbol: str, interval: IntervalType = "daily", adjust: str = "qfq"
     ) -> pd.DataFrame:
         """
-        Fetch stock data from AKShare with caching.
+        Fetch stock data with caching.
+
+        Daily A-share bars come from the local TDX/DuckDB store by default.
+        AKShare is only used as an explicit fallback when
+        HISTOCK_ENABLE_AKSHARE_FALLBACK=true.
         """
         cache_key = (symbol.upper(), interval)
         if cache_key in self._data_cache:
@@ -191,6 +298,26 @@ class FactorService:
             df = self._generate_mock_data()
             self._data_cache[cache_key] = df
             return df
+
+        if interval == "daily":
+            df = self._fetch_local_daily_data(symbol)
+            if not df.empty:
+                self._data_cache[cache_key] = df
+                return df
+            logger.info("No local daily factor data found for %s", symbol)
+
+        if not self._akshare_fallback_enabled():
+            logger.debug(
+                "Skipping AKShare factor fallback for %s interval=%s. Set "
+                "HISTOCK_ENABLE_AKSHARE_FALLBACK=true to enable it.",
+                symbol,
+                interval,
+            )
+            return pd.DataFrame()
+
+        if ak is None:
+            logger.warning("AKShare fallback requested but akshare is not installed")
+            return pd.DataFrame()
 
         try:
             code = symbol.split(".")[0]
@@ -264,6 +391,9 @@ class FactorService:
         Get market snapshot (PE, PB, Market Cap) with 60s TTL.
         Fetches full market data once and caches it.
         """
+        if not self._akshare_fallback_enabled() or ak is None:
+            return pd.DataFrame()
+
         now = datetime.now()
         # Check if snapshot is valid (60s TTL)
         if self._market_snapshot is not None and self._snapshot_timestamp is not None:
@@ -290,6 +420,9 @@ class FactorService:
         Get financial indicators (ROE, Growth) with 1h TTL.
         Cached per symbol.
         """
+        if not self._akshare_fallback_enabled() or ak is None:
+            return {}
+
         now = datetime.now()
         # Check cache (1h = 3600s TTL)
         if symbol in self._financial_cache:
@@ -357,7 +490,8 @@ class FactorService:
                 def safe_float(val):
                     try:
                         return float(val) if val not in [None, "", "-"] else np.nan
-                    except: return np.nan
+                    except (TypeError, ValueError):
+                        return np.nan
                 
                 fundamental["pe"] = safe_float(row.get("市盈率-动态"))
                 fundamental["pb"] = safe_float(row.get("市净率"))
@@ -483,7 +617,8 @@ class FactorService:
                           # If it's not DatetimeIndex, try to convert
                           try:
                               df.index = pd.to_datetime(df.index).normalize() + pd.Timedelta(hours=15)
-                          except: pass
+                          except (TypeError, ValueError):
+                              pass
                      
                      # DO NOT manual shift(1). Precise timestamp alignment handles it.
                      pass
@@ -528,7 +663,6 @@ class FactorService:
 
         def KDJ(high, low, close, fastk_period=9, slowk_period=3, slowd_period=3):
             k, d = talib.STOCH(high.astype(float), low.astype(float), close.astype(float), fastk_period, slowk_period, 0, slowd_period, 0)
-            j = 3 * k - 2 * d
             return k
 
         def WR(high, low, close, timeperiod=14):
@@ -657,6 +791,16 @@ class FactorService:
         """
         Search for stock ticker by name.
         """
+        local_matches = get_local_market_data_service().search_symbols(name, limit=1)
+        if local_matches:
+            try:
+                return tdx_to_internal_ticker(local_matches[0])
+            except ValueError:
+                return local_matches[0]
+
+        if not self._akshare_fallback_enabled() or ak is None:
+            return None
+
         try:
             # TODO: Cache this dataframe if called frequently
             df = ak.stock_info_a_code_name()
@@ -675,5 +819,3 @@ class FactorService:
 
 # Singleton
 factor_service = FactorService()
-
-

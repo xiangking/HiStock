@@ -52,6 +52,10 @@ def create_watchlist_router() -> APIRouter:
         language: Optional[str] = Query(
             None, description="Language for localized results"
         ),
+        use_fallback: bool = Query(
+            False,
+            description="Enable slow LLM fallback when local adapters return no results",
+        ),
     ):
         """Search for financial assets."""
         try:
@@ -69,6 +73,7 @@ def create_watchlist_router() -> APIRouter:
                 countries=countries_list,
                 limit=limit,
                 language=language,
+                use_fallback=use_fallback,
             )
 
             if not result.get("success", False):
@@ -198,7 +203,10 @@ def create_watchlist_router() -> APIRouter:
                     item_dict["symbol"] = item.symbol
                     # Use display_name if available, otherwise fallback to symbol
                     if not item_dict.get("display_name"):
-                        item_dict["display_name"] = item.symbol
+                        quote = asset_service.realtime_quote_service.get_quote(
+                            item.ticker
+                        )
+                        item_dict["display_name"] = quote.name if quote else item.symbol
                     items_data.append(WatchlistItemData(**item_dict))
 
                 # Convert watchlist to data format
@@ -351,11 +359,17 @@ def create_watchlist_router() -> APIRouter:
     async def add_asset_to_watchlist(request: AddAssetRequest):
         """Add a asset to a watchlist."""
         try:
+            display_name = request.display_name
+            if not display_name:
+                quote = asset_service.realtime_quote_service.get_quote(request.ticker)
+                if quote:
+                    display_name = quote.name
+
             success = watchlist_repo.add_asset_to_watchlist(
                 user_id=DEFAULT_USER_ID,
                 ticker=request.ticker,
                 watchlist_name=request.watchlist_name,
-                display_name=request.display_name,
+                display_name=display_name,
                 notes=request.notes or "",
             )
 

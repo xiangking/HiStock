@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Context, Result};
 use std::fs::{create_dir_all, OpenOptions};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::async_runtime::Receiver;
@@ -24,6 +24,8 @@ pub struct BackendManager {
 const MAIN_MODULE: &str = "histock.server.main";
 const EXIT_COMMAND: &[u8] = b"__EXIT__\n";
 const GRACEFUL_TIMEOUT_SECS: u64 = 3;
+const DEFAULT_DESKTOP_API_HOST: &str = "127.0.0.1";
+const DEFAULT_DESKTOP_API_PORT: &str = "18080";
 
 impl BackendManager {
     fn wait_until_terminated(mut rx: Receiver<CommandEvent>) {
@@ -95,7 +97,21 @@ impl BackendManager {
     }
 
     fn spawn_backend_process(&self) -> Result<(Receiver<CommandEvent>, CommandChild)> {
-        log::info!("Command: uv run -m {}", MAIN_MODULE);
+        let api_host = std::env::var("HISTOCK_DESKTOP_API_HOST")
+            .or_else(|_| std::env::var("API_HOST"))
+            .unwrap_or_else(|_| DEFAULT_DESKTOP_API_HOST.to_string());
+        let api_port = std::env::var("HISTOCK_DESKTOP_API_PORT")
+            .or_else(|_| std::env::var("API_PORT"))
+            .unwrap_or_else(|_| DEFAULT_DESKTOP_API_PORT.to_string());
+
+        log::info!(
+            "Command: API_HOST={} API_PORT={} uv run -m {}",
+            api_host,
+            api_port,
+            MAIN_MODULE
+        );
+
+        self.kill_stale_backend_on_port_best_effort(&api_port);
 
         let sidecar_command = self
             .app
@@ -103,11 +119,31 @@ impl BackendManager {
             .sidecar("uv")
             .context("Failed to create uv sidecar command")?
             .args(["run", "-m", MAIN_MODULE])
+            .env("API_HOST", api_host)
+            .env("API_PORT", api_port)
+            .env("APP_ENVIRONMENT", "desktop")
             .current_dir(&self.backend_path);
 
         sidecar_command
             .spawn()
             .context("Failed to spawn backend process")
+    }
+
+    fn kill_stale_backend_on_port_best_effort(&self, api_port: &str) {
+        #[cfg(not(windows))]
+        {
+            let pattern = format!("{}|API_PORT={}", MAIN_MODULE, api_port);
+            if let Ok((_rx, _child)) = self
+                .app
+                .shell()
+                .command("pkill")
+                .args(["-f", &pattern])
+                .spawn()
+            {
+                log::info!("Issued best-effort stale backend cleanup for {}", pattern);
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
     }
 
     fn request_graceful_then_kill(&self, mut process: CommandChild) {
@@ -136,17 +172,47 @@ impl BackendManager {
         }
     }
 
-    pub fn new(app: AppHandle) -> Result<Self> {
-        let resource_root = app
-            .path()
-            .resolve(".", BaseDirectory::Resource)
-            .context("Failed to resolve resource root")?;
+    fn backend_path_from_env() -> Option<PathBuf> {
+        std::env::var("HISTOCK_BACKEND_PATH")
+            .ok()
+            .map(|value| PathBuf::from(value.trim()))
+            .filter(|path| !path.as_os_str().is_empty())
+    }
 
-        let backend_path = resource_root.join("backend");
-        if !backend_path.exists() {
-            return Err(anyhow!("Backend directory not found at {:?}", backend_path));
+    fn backend_path_from_resources(app: &AppHandle) -> Option<PathBuf> {
+        app.path()
+            .resolve(".", BaseDirectory::Resource)
+            .map(|resource_root| resource_root.join("backend"))
+            .inspect_err(|err| log::info!("Resource backend path unavailable: {err:#}"))
+            .ok()
+    }
+
+    fn backend_path_from_source() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../python")
+    }
+
+    fn resolve_backend_path(app: &AppHandle) -> Result<PathBuf> {
+        let candidates = [
+            Self::backend_path_from_env(),
+            Self::backend_path_from_resources(app),
+            Some(Self::backend_path_from_source()),
+        ];
+
+        for candidate in candidates.into_iter().flatten() {
+            if candidate.exists() {
+                return candidate.canonicalize().with_context(|| {
+                    format!("Failed to canonicalize backend path: {candidate:?}")
+                });
+            }
         }
 
+        Err(anyhow!(
+            "Backend directory not found. Set HISTOCK_BACKEND_PATH to the python backend root."
+        ))
+    }
+
+    pub fn new(app: AppHandle) -> Result<Self> {
+        let backend_path = Self::resolve_backend_path(&app)?;
         let log_dir = app
             .path()
             .app_log_dir()
@@ -166,49 +232,30 @@ impl BackendManager {
         })
     }
 
-    fn decide_index_url() -> bool {
-        const IPAPI_URL: &str = "https://ipapi.co/json/";
-        const TIMEOUT_SECS: u64 = 3;
+    fn pypi_index_url() -> Option<String> {
+        if let Ok(index_url) = std::env::var("HISTOCK_PYPI_INDEX_URL") {
+            let trimmed = index_url.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
 
-        let client = match reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(TIMEOUT_SECS))
-            .build()
-        {
-            Ok(c) => c,
-            Err(e) => {
-                log::warn!("Failed to create HTTP client: {}, using default index", e);
-                return false;
-            }
-        };
+        let use_cn_mirror = std::env::var("HISTOCK_USE_CN_PYPI_MIRROR")
+            .map(|value| matches!(value.to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+            .unwrap_or(false);
 
-        match client.get(IPAPI_URL).send() {
-            Ok(response) => {
-                if let Ok(json) = response.json::<serde_json::Value>() {
-                    let country_code = json
-                        .get("country_code")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_uppercase();
-                    if country_code == "CN" {
-                        return true;
-                    }
-                }
-                false
-            }
-            Err(e) => {
-                log::warn!("Failed to detect region: {}, using default index", e);
-                false
-            }
+        if use_cn_mirror {
+            Some("https://mirrors.aliyun.com/pypi/simple/".to_string())
+        } else {
+            None
         }
     }
 
     fn install_dependencies(&self) -> Result<()> {
-        let should_specify_index_url = Self::decide_index_url();
-
         let mut args = vec!["sync", "--frozen"];
         let index_url: String;
-        if should_specify_index_url {
-            index_url = "https://mirrors.aliyun.com/pypi/simple/".to_string();
+        if let Some(configured_index_url) = Self::pypi_index_url() {
+            index_url = configured_index_url;
             args.push("--index-url");
             args.push(&index_url);
         }

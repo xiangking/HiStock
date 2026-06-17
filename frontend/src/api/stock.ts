@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { API_QUERY_KEYS, HISTOCK_BACKEND_URL } from "@/constants/api";
 import { type ApiResponse, apiClient } from "@/lib/api-client";
 import { useLanguage } from "@/store/settings-store";
-import { useSystemStore } from "@/store/system-store";
+
 import type {
   Stock,
   StockDetail,
@@ -11,6 +11,9 @@ import type {
   StockPrice,
   Watchlist,
 } from "@/types/stock";
+
+const assetPath = (ticker: string) =>
+  `watchlist/asset/${encodeURIComponent(ticker)}`;
 
 export const useGetWatchlist = () =>
   useQuery({
@@ -21,16 +24,19 @@ export const useGetWatchlist = () =>
 
 export const useGetStocksList = (params: { query: string }) => {
   const language = useLanguage();
+  const query = params.query.trim();
 
   return useQuery({
-    queryKey: API_QUERY_KEYS.STOCK.stockSearch([params.query, language]),
+    queryKey: API_QUERY_KEYS.STOCK.stockSearch([query, language]),
     queryFn: ({ signal }) =>
       apiClient.get<ApiResponse<{ results: Stock[] }>>(
-        `watchlist/asset/search?q=${params.query}&language=${language}`,
+        `watchlist/asset/search?q=${encodeURIComponent(query)}&language=${language}&limit=20`,
         { signal },
       ),
     select: (data) => data.data.results,
-    enabled: !!params.query,
+    enabled: query.length >= 2,
+    retry: false,
+    staleTime: 10 * 60 * 1000,
   });
 };
 
@@ -38,8 +44,10 @@ export const useAddStockToWatchlist = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (ticker: Pick<Stock, "ticker">) =>
-      apiClient.post<ApiResponse<null>>("watchlist/asset", ticker),
+    mutationFn: (
+      stock: Pick<Stock, "ticker"> & Partial<Pick<Stock, "display_name">>,
+    ) =>
+      apiClient.post<ApiResponse<null>>("watchlist/asset", stock),
     onSuccess: () => {
       // invalidate watchlist query cache to trigger re-fetch
       queryClient.invalidateQueries({
@@ -54,7 +62,7 @@ export const useRemoveStockFromWatchlist = () => {
 
   return useMutation({
     mutationFn: (ticker: string) =>
-      apiClient.delete<ApiResponse<null>>(`watchlist/asset/${ticker}`),
+      apiClient.delete<ApiResponse<null>>(assetPath(ticker)),
     onSuccess: () => {
       // invalidate watchlist query cache to trigger re-fetch
       queryClient.invalidateQueries({
@@ -69,13 +77,14 @@ export const useGetStockPrice = (params: { ticker: string }) =>
     queryKey: API_QUERY_KEYS.STOCK.stockPrice(Object.values(params)),
     queryFn: () =>
       apiClient.get<ApiResponse<StockPrice>>(
-        `${useSystemStore.getState().access_token ? "" : ""}/watchlist/asset/${params.ticker}/price`,
-        {
-          requiresAuth: !!useSystemStore.getState().access_token,
-        },
+        `${assetPath(params.ticker)}/price`,
+        { wrapError: false },
       ),
     select: (data) => data.data,
     enabled: !!params.ticker,
+    retry: false,
+    staleTime: 5 * 1000,
+    refetchInterval: 15 * 1000,
   });
 
 export const useGetStockHistory = (params: {
@@ -87,14 +96,20 @@ export const useGetStockHistory = (params: {
   useQuery({
     queryKey: API_QUERY_KEYS.STOCK.stockHistory(Object.values(params)),
     queryFn: () =>
-      apiClient.get<ApiResponse<StockHistory[]>>(
-        `${HISTOCK_BACKEND_URL}/watchlist/asset/${params.ticker}/price/historical?interval=${params.interval}&start_date=${params.start_date}&end_date=${params.end_date}`,
-        {
-          requiresAuth: true,
-        },
+      apiClient.get<
+        ApiResponse<{
+          prices: Array<{ timestamp: string; price: number }>;
+        }>
+      >(
+        `${HISTOCK_BACKEND_URL}/${assetPath(params.ticker)}/price/historical?interval=${params.interval}&start_date=${encodeURIComponent(params.start_date)}&end_date=${encodeURIComponent(params.end_date)}`,
       ),
-    select: (data) => data.data,
+    select: (data): StockHistory[] =>
+      data.data.prices.map((item) => ({
+        time: item.timestamp,
+        price: item.price,
+      })),
     enabled: !!params.ticker,
+    retry: false,
   });
 
 export const useGetStockDetail = (params: { ticker: string }) => {
@@ -104,10 +119,7 @@ export const useGetStockDetail = (params: { ticker: string }) => {
     queryKey: API_QUERY_KEYS.STOCK.stockDetail([params.ticker, language]),
     queryFn: () =>
       apiClient.get<ApiResponse<StockDetail>>(
-        `${useSystemStore.getState().access_token ? "" : ""}/watchlist/asset/${params.ticker}?language=${language}`,
-        {
-          requiresAuth: !!useSystemStore.getState().access_token,
-        },
+        `${assetPath(params.ticker)}?language=${language}`,
       ),
     select: (data) => data.data,
     enabled: !!params.ticker,

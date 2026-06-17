@@ -46,6 +46,7 @@ function Sparkline({
 
   const color = stockColors[changeType];
   const gradient = gradientColors[changeType];
+  const hasSinglePoint = data.length === 1;
 
   const option: EChartsOption = useMemo(() => {
     return {
@@ -81,12 +82,28 @@ function Sparkline({
           smooth: true,
           symbol: "circle",
           symbolSize: 12,
-          showSymbol: false,
+          showSymbol: hasSinglePoint,
           itemStyle: {
             color: color,
             borderColor: "#fff",
             borderWidth: 4,
           },
+          label: hasSinglePoint
+            ? {
+                show: true,
+                position: "top",
+                color,
+                fontSize: 12,
+                fontWeight: 600,
+                formatter: (params: { value?: unknown }) => {
+                  const value = Array.isArray(params.value)
+                    ? params.value[1]
+                    : params.value;
+                  const numeric = Number(value);
+                  return Number.isFinite(numeric) ? numeric.toFixed(2) : "";
+                },
+              }
+            : undefined,
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
               {
@@ -139,10 +156,11 @@ function Sparkline({
         },
       },
     };
-  }, [data, color, gradient]);
+  }, [data, color, gradient, hasSinglePoint]);
 
   useChartResize(chartInstance);
 
+  // Initialize chart once on mount, dispose on unmount
   useEffect(() => {
     if (!chartRef.current) return;
 
@@ -151,16 +169,17 @@ function Sparkline({
 
     return () => {
       chartInstance.current?.dispose();
+      chartInstance.current = null;
     };
-  }, [option]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- init only once
+  }, []);
 
+  // Update chart options without re-creating the instance
   useEffect(() => {
     if (chartInstance.current) {
-      chartInstance.current.setOption({
-        series: [{ data }],
-      });
+      chartInstance.current.setOption(option, { notMerge: true });
     }
-  }, [data]);
+  }, [option]);
 
   return (
     <div

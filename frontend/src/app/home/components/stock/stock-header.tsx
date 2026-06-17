@@ -19,6 +19,12 @@ export default function StockHeader({ ticker, data }: StockHeaderProps) {
     const changeAmount = parseFloat(properties.change_amount || "0");
     const isPositive = changeAmount > 0;
     const isNegative = changeAmount < 0;
+    const percentText = (value?: string) => {
+        if (!value) return "-";
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return value;
+        return `${numeric.toFixed(2)}%`;
+    };
 
     // Color logic: Red for up, Green for down (Chinese style) 
     // TODO: Make this configurable based on locale
@@ -85,11 +91,11 @@ export default function StockHeader({ ticker, data }: StockHeaderProps) {
                 </div>
                 <div className="flex justify-between">
                     <span className="text-muted-foreground">{t("home.stock.amplitude")}</span>
-                    <span>{properties.amplitude}%</span>
+                    <span>{percentText(properties.amplitude)}</span>
                 </div>
                 <div className="flex justify-between">
                     <span className="text-muted-foreground">{t("home.stock.turnover_rate")}</span>
-                    <span>{properties.turnover_rate}%</span>
+                    <span>{percentText(properties.turnover_rate)}</span>
                 </div>
             </div>
         </div>

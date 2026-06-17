@@ -7,7 +7,7 @@
 - Async, re-entrant orchestrator: streaming `process_user_input` can pause for human-in-the-loop (HITL) and resume safely.
 - Planner with HITL: pauses on missing info/risky steps via async `UserInputRequest`, resumes after user feedback to produce an adequate plan.
 - Streaming pipeline: `Response` → `ResponseBuffer` (buffered vs immediate with stable item_id) → `ResponseRouter` to UI and Store.
-- Agent2Agent (A2A) integration: first-class support via a2a-sdk for agent-to-agent protocols, message schemas, and optional HTTP server interop.
+- Local Agno runtime: `AgentRegistry` loads local agent specs and `AgentRuntime` executes agents in-process without remote protocol services.
 - Conversation memory: in-memory/SQLite stores enable reproducible history, fast "resume from last", and auditability.
 - Robustness & extensibility: typed events/errors, router side-effects (e.g., fail task), and clear seams to add agents, stores, transports, and planner logic.
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
-import { useGetSortedModelProviders } from "@/api/setting";
+import { useGetModelProviderDetail, useGetModelProviders } from "@/api/setting";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -19,8 +19,12 @@ export const ApiKeyCheck = () => {
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
 
-    // @ts-ignore - we added hasAnyKey to the hook return
-    const { hasAnyKey, isLoading } = useGetSortedModelProviders();
+    const { data: providers = [], isLoading: isLoadingProviders } =
+        useGetModelProviders();
+    const defaultProvider = providers[0]?.provider;
+    const { data: providerDetail, isLoading: isLoadingDetail } =
+        useGetModelProviderDetail(defaultProvider);
+    const isLoading = isLoadingProviders || isLoadingDetail;
 
     useEffect(() => {
         if (isLoading) return;
@@ -30,10 +34,10 @@ export const ApiKeyCheck = () => {
         if (dismissed) return;
 
         // If no keys configured, show alert
-        if (!hasAnyKey) {
+        if (!providerDetail?.api_key) {
             setOpen(true);
         }
-    }, [isLoading, hasAnyKey]);
+    }, [isLoading, providerDetail?.api_key]);
 
     const handleConfigure = () => {
         setOpen(false);

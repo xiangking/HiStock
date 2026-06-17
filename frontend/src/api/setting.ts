@@ -1,6 +1,5 @@
 import {
   useMutation,
-  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -10,10 +9,13 @@ import { apiClient } from "@/lib/api-client";
 import type {
   CheckModelRequest,
   CheckModelResult,
+  DataSourceInfo,
+  DataSourceListData,
   MemoryItem,
   ModelProvider,
   ProviderDetail,
   ProviderModelInfo,
+  StorageSettings,
 } from "@/types/setting";
 
 export const useGetMemoryList = () => {
@@ -191,61 +193,63 @@ export const useCheckModelAvailability = () => {
 export const useGetSortedModelProviders = () => {
   const { data: modelProviders = [], isLoading: isLoadingProviders } =
     useGetModelProviders();
-
-  const providerDetailsQueries = useQueries({
-    queries: modelProviders.map((p) => ({
-      queryKey: API_QUERY_KEYS.SETTING.modelProviderDetail([p.provider]),
-      queryFn: () =>
-        apiClient.get<ApiResponse<ProviderDetail>>(
-          `/models/providers/${p.provider}`,
-        ),
-      select: (data: ApiResponse<ProviderDetail>) => ({
-        provider: p.provider,
-        hasApiKey: !!data.data?.api_key,
-      }),
-      staleTime: 5 * 60 * 1000,
-    })),
-  });
-
-  const isLoadingDetails =
-    providerDetailsQueries.length > 0 &&
-    providerDetailsQueries.some((q) => q.isLoading);
-
-  const isLoading = isLoadingProviders || isLoadingDetails;
-
-  const sortedProviders = (() => {
-    if (isLoading) return [];
-
-    const apiKeyMap = new Map<string, boolean>();
-    for (const query of providerDetailsQueries) {
-      if (query.data) {
-        apiKeyMap.set(query.data.provider, query.data.hasApiKey);
-      }
-    }
-
-    return [...modelProviders].sort((a, b) => {
-      const aHasKey = apiKeyMap.get(a.provider) ?? false;
-      const bHasKey = apiKeyMap.get(b.provider) ?? false;
-      if (aHasKey && !bHasKey) return -1;
-      if (!aHasKey && bHasKey) return 1;
-      return 0;
-    });
-  })();
-
-  const defaultProvider =
-    sortedProviders.length > 0 ? sortedProviders[0].provider : "";
-
-  const hasAnyKey = sortedProviders.some((p) => {
-    const hasKey = providerDetailsQueries.find(
-      (q) => q.data?.provider === p.provider,
-    )?.data?.hasApiKey;
-    return !!hasKey;
-  });
+  const sortedProviders = modelProviders;
+  const defaultProvider = sortedProviders[0]?.provider ?? "";
 
   return {
     providers: sortedProviders,
     defaultProvider,
-    hasAnyKey,
-    isLoading,
+    isLoading: isLoadingProviders,
   };
+};
+
+export const useGetDataSources = () => {
+  return useQuery({
+    queryKey: API_QUERY_KEYS.SETTING.dataSources,
+    queryFn: () =>
+      apiClient.get<ApiResponse<DataSourceListData>>("/data-sources"),
+    select: (data) => data.data.sources,
+  });
+};
+
+export const useUpdateDataSource = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (params: { source_id: string; startup_enabled: boolean }) =>
+      apiClient.put<ApiResponse<DataSourceInfo>>(
+        `/data-sources/${params.source_id}`,
+        {
+          startup_enabled: params.startup_enabled,
+        },
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: API_QUERY_KEYS.SETTING.dataSources,
+      });
+    },
+  });
+};
+
+export const useGetStorageSettings = () => {
+  return useQuery({
+    queryKey: API_QUERY_KEYS.SETTING.storage,
+    queryFn: () =>
+      apiClient.get<ApiResponse<StorageSettings>>("/system/storage"),
+    select: (data) => data.data,
+  });
+};
+
+export const useUpdateStorageSettings = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (params: { data_dir: string }) =>
+      apiClient.put<ApiResponse<StorageSettings>>("/system/storage", params),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: API_QUERY_KEYS.SETTING.storage,
+      });
+    },
+  });
 };

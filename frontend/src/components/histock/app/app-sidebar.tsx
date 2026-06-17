@@ -18,7 +18,6 @@ import {
   Logo,
   Market,
   NewsPush,
-  Ranking,
   ResearchReport,
   Setting,
   StrategyAgent,
@@ -403,4 +402,3 @@ const AppSidebar: FC = () => {
 };
 
 export default memo(AppSidebar);
-

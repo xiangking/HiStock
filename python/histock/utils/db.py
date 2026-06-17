@@ -2,7 +2,7 @@ import os
 import shutil
 from pathlib import Path
 
-from .env import get_system_env_dir
+from .env import get_data_dir
 from .path import get_repo_root_path
 
 
@@ -22,7 +22,7 @@ def resolve_db_path() -> str:
 
     Resolution order:
     1) `DATABASE_URL` env var (if starts with `sqlite:///`, strip to path; otherwise ignore)
-    2) Default to system application directory (e.g., `~/Library/Application Support/HiStock/histock.db` on macOS)
+    2) Default to configured data directory (e.g., `~/Library/Application Support/HiStock/histock.db` on macOS)
 
     Note: This function returns a filesystem path, not a SQLAlchemy DSN.
     """
@@ -31,22 +31,22 @@ def resolve_db_path() -> str:
     if db_url and db_url.startswith("sqlite:///"):
         return _strip_sqlite_prefix(db_url)
 
-    # Default: store under system application directory alongside `.env`
-    return os.path.join(get_system_env_dir(), "histock.db")
+    # Default: store under the configured data directory.
+    return os.path.join(get_data_dir(), "histock.db")
 
 
 def resolve_lancedb_uri() -> str:
     """Resolve LanceDB directory path.
 
     Resolution order:
-    1) Default to system application directory: `<system_env_dir>/lancedb`
+    1) Default to configured data directory: `<data_dir>/lancedb`
 
     Additionally, if an old repo-root `lancedb` directory exists and the new
     system directory does not, migrate the contents once for continuity.
     """
-    # Default: system directory
-    system_dir = get_system_env_dir()
-    new_path = Path(system_dir) / "lancedb"
+    # Default: configured data directory
+    data_dir = get_data_dir()
+    new_path = Path(data_dir) / "lancedb"
     new_path.mkdir(parents=True, exist_ok=True)
 
     # Migrate from old repo-root location if needed

@@ -1,10 +1,12 @@
 """System related API routes."""
 
 import os
+from ipaddress import ip_address
 from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Request, Depends, HTTPException
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -13,8 +15,18 @@ from ....utils.i18n_utils import detect_user_region_async
 from ...config.settings import get_settings
 from ...db import get_db
 from ...db.init_db import DatabaseInitializer
-from ....utils.env import get_system_env_path
+from ....utils.env import (
+    get_data_dir,
+    get_default_data_dir,
+    get_storage_config_path,
+    get_system_env_path,
+    save_data_dir,
+)
 from ..schemas import AppInfoData, HealthCheckData, SuccessResponse
+
+
+class StorageSettingsRequest(BaseModel):
+    data_dir: str = Field(..., min_length=1)
 
 
 def _get_client_ip(request: Request) -> Optional[str]:
@@ -35,6 +47,20 @@ def _get_client_ip(request: Request) -> Optional[str]:
         return request.client.host
 
     return None
+
+
+def _ensure_local_request(request: Request) -> None:
+    """Allow destructive local maintenance actions only from loopback clients."""
+    if not request.client:
+        raise HTTPException(status_code=403, detail="Local access required")
+
+    try:
+        client_ip = ip_address(request.client.host)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Local access required") from exc
+
+    if not client_ip.is_loopback:
+        raise HTTPException(status_code=403, detail="Local access required")
 
 
 def create_system_router() -> APIRouter:
@@ -72,6 +98,59 @@ def create_system_router() -> APIRouter:
         )
         return SuccessResponse.create(
             data=health_data, msg="Service is running normally"
+        )
+
+    @router.get(
+        "/storage",
+        response_model=SuccessResponse[dict],
+        summary="Get local storage settings",
+        description="Get the configured local data directory.",
+    )
+    async def get_storage_settings():
+        data_dir = get_data_dir()
+        return SuccessResponse.create(
+            data={
+                "data_dir": str(data_dir),
+                "default_data_dir": str(get_default_data_dir()),
+                "config_path": str(get_storage_config_path()),
+                "exists": data_dir.exists(),
+            },
+            msg="Storage settings retrieved successfully",
+        )
+
+    @router.put(
+        "/storage",
+        response_model=SuccessResponse[dict],
+        summary="Update local storage settings",
+        description="Set the local data directory used for databases and market data after restart.",
+    )
+    async def update_storage_settings(
+        request: Request,
+        payload: StorageSettingsRequest,
+    ):
+        if request.client:
+            try:
+                client_ip = ip_address(request.client.host)
+            except ValueError:
+                client_ip = None
+            if client_ip is not None and not client_ip.is_loopback:
+                raise HTTPException(status_code=403, detail="Local access required")
+        try:
+            data_dir = save_data_dir(payload.data_dir)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Failed to set data directory: {exc}",
+            ) from exc
+
+        return SuccessResponse.create(
+            data={
+                "data_dir": str(data_dir),
+                "default_data_dir": str(get_default_data_dir()),
+                "config_path": str(get_storage_config_path()),
+                "restart_required": True,
+            },
+            msg="Storage settings updated. Restart HiStock to apply it fully.",
         )
 
     @router.get(
@@ -121,8 +200,10 @@ def create_system_router() -> APIRouter:
         summary="Factory reset system",
         description="Clear all data and reset system to initial state. WARNING: This action is irreversible.",
     )
-    async def factory_reset(db: Session = Depends(get_db)):
+    async def factory_reset(request: Request, db: Session = Depends(get_db)):
         """Execute factory reset."""
+        _ensure_local_request(request)
+
         try:
             # 1. Clear Database Tables
             # We use raw SQL to ensure everything is wiped cleanly
@@ -188,9 +269,8 @@ def create_system_router() -> APIRouter:
                 from histock.config.manager import get_config_manager
                 get_config_manager()._config = loader.load_config()
                 
-            except Exception as e:
+            except Exception:
                 # Log but don't fail the whole reset if env part fails (e.g. permission)
-                # print(f"Warning: Failed to reset env file: {e}")
                 pass
 
             return SuccessResponse.create(msg="System factory reset completed")

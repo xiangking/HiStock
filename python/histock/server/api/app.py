@@ -1,6 +1,7 @@
 """FastAPI application factory for HiStock Server."""
 
 import os
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -10,9 +11,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from loguru import logger
 
 from ...adapters.assets import get_adapter_manager
+from ...market.service import get_local_market_data_service
 from ...utils.env import ensure_system_env_dir, get_system_env_path
 from ..config.settings import get_settings
 from ..db import init_database
+from ..services.data_source_service import get_data_source_settings_service
 from .exceptions import (
     APIException,
     api_exception_handler,
@@ -23,8 +26,12 @@ from .routers.agent import create_agent_router
 from .routers.agent_stream import create_agent_stream_router
 from .routers.boardroom import create_boardroom_router
 from .routers.conversation import create_conversation_router
+from .routers.data_sources import create_data_sources_router
+from .routers.factor import create_factor_router
 from .routers.i18n import create_i18n_router
+from .routers.local_market import create_local_market_router
 from .routers.models import create_models_router
+from .routers.news import create_news_router
 from .routers.system import create_system_router
 from .routers.task import create_task_router
 from .routers.user_profile import create_user_profile_router
@@ -82,6 +89,20 @@ def _ensure_system_env_and_load() -> None:
         pass
 
 
+def _run_local_tdx_first_start_sync_in_background() -> None:
+    """Run first-start local market sync without blocking the desktop backend."""
+    try:
+        sync_result = get_local_market_data_service().ensure_full_daily_package_imported()
+        if sync_result is not None:
+            logger.info(
+                "✓ Local TDX first-start sync completed: rows={}, latest_date={}",
+                sync_result.imported_rows,
+                sync_result.latest_date,
+            )
+    except Exception as e:
+        logger.warning(f"✗ Local TDX first-start sync failed: {e}")
+
+
 def create_app() -> FastAPI:
     """Create and configure FastAPI application."""
     # Ensure .env exists and is loaded before reading settings
@@ -110,27 +131,54 @@ def create_app() -> FastAPI:
         try:
             logger.info("Configuring data adapters...")
             manager = get_adapter_manager()
+            data_source_settings = get_data_source_settings_service()
+            enabled_sources = set(data_source_settings.get_startup_enabled_source_ids())
+
+            # Configure local TDX daily database first so A-share historical data
+            # uses the local DuckDB cache before remote fallbacks.
+            if "tdx_local" in enabled_sources:
+                try:
+                    manager.configure_local_tdx()
+                    logger.info("✓ Local TDX adapter configured")
+                    threading.Thread(
+                        target=_run_local_tdx_first_start_sync_in_background,
+                        name="histock-tdx-first-start-sync",
+                        daemon=True,
+                    ).start()
+                except Exception as e:
+                    logger.info(f"✗ Local TDX first-start setup failed: {e}")
+            else:
+                logger.info("Local TDX adapter disabled by local data source settings")
 
             # Configure AKShare (free, no API key required, optimized)
-            try:
-                manager.configure_akshare()
-                logger.info("✓ AKShare adapter configured (optimized)")
-            except Exception as e:
-                logger.info(f"✗ AKShare adapter failed: {e}")
+            if "akshare" in enabled_sources:
+                try:
+                    manager.configure_akshare()
+                    logger.info("✓ AKShare adapter configured (optimized)")
+                except Exception as e:
+                    logger.info(f"✗ AKShare adapter failed: {e}")
+            else:
+                logger.info("AKShare adapter disabled by local data source settings")
 
             # Configure Yahoo Finance (free, no API key required)
-            try:
-                manager.configure_yfinance()
-                logger.info("✓ Yahoo Finance adapter configured")
-            except Exception as e:
-                logger.info(f"✗ Yahoo Finance adapter failed: {e}")
+            if "yfinance" in enabled_sources:
+                try:
+                    manager.configure_yfinance()
+                    logger.info("✓ Yahoo Finance adapter configured")
+                except Exception as e:
+                    logger.info(f"✗ Yahoo Finance adapter failed: {e}")
+            else:
+                logger.info("Yahoo Finance adapter disabled by local data source settings")
 
             # Configure BaoStock (free, no API key required)
-            try:
-                manager.configure_baostock()
-                logger.info("✓ BaoStock adapter configured")
-            except Exception as e:
-                logger.error(f"✗ BaoStock adapter failed: {e}")
+            if "baostock" in enabled_sources:
+                try:
+                    manager.configure_baostock()
+                    logger.info("✓ BaoStock adapter configured")
+                except Exception as e:
+                    logger.error(f"✗ BaoStock adapter failed: {e}")
+            else:
+                logger.info("BaoStock adapter disabled by local data source settings")
 
             logger.info("Data adapters configuration completed")
 
@@ -214,6 +262,12 @@ def _add_routes(app: FastAPI, settings) -> None:
     # Include models router
     app.include_router(create_models_router(), prefix=API_PREFIX)
 
+    # Include data source router
+    app.include_router(create_data_sources_router(), prefix=API_PREFIX)
+
+    # Include local market router
+    app.include_router(create_local_market_router(), prefix=API_PREFIX)
+
     # Include watchlist router
     app.include_router(create_watchlist_router(), prefix=API_PREFIX)
 
@@ -223,8 +277,6 @@ def _add_routes(app: FastAPI, settings) -> None:
     # Include boardroom router
     app.include_router(create_boardroom_router(), prefix=API_PREFIX)
 
-    # Include news router
-    from .routers.news import create_news_router
     app.include_router(create_news_router(), prefix=API_PREFIX)
 
     # Include user profile router
@@ -239,8 +291,6 @@ def _add_routes(app: FastAPI, settings) -> None:
     # Include task router
     app.include_router(create_task_router(), prefix=API_PREFIX)
 
-    # Include factor router
-    from .routers.factor import create_factor_router
     app.include_router(create_factor_router(), prefix=API_PREFIX)
 
 

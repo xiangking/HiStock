@@ -12,6 +12,12 @@ from ....adapters.assets.i18n_integration import get_asset_i18n_service
 from ....adapters.assets.manager import get_adapter_manager, get_watchlist_manager
 from ....adapters.assets.types import AssetSearchQuery, AssetType
 from ...config.i18n import get_i18n_config
+from ..realtime_quote_service import (
+    RealtimeQuote,
+    RealtimeHistoricalPrice,
+    RealtimeSearchResult,
+    get_realtime_quote_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +31,190 @@ class AssetService:
         self.watchlist_manager = get_watchlist_manager()
         self.i18n_service = get_asset_i18n_service()
         self._watchlist_repository = None
+        self.realtime_quote_service = get_realtime_quote_service()
+
+    def _quote_to_search_result(
+        self, quote: RealtimeQuote, language: Optional[str]
+    ) -> Dict[str, Any]:
+        asset_type = self._infer_asset_type(quote.ticker, quote.symbol)
+        return {
+            "ticker": quote.ticker,
+            "asset_type": asset_type.value,
+            "asset_type_display": self.i18n_service.get_asset_type_display_name(
+                asset_type,
+                language,
+            ),
+            "names": {
+                "en-US": quote.name,
+                "zh-CN": quote.name,
+                "zh_CN": quote.name,
+            },
+            "display_name": quote.name,
+            "exchange": quote.ticker.split(":", 1)[0],
+            "country": "CN",
+        }
+
+    def _infer_asset_type(self, ticker: str, symbol: str) -> AssetType:
+        exchange = ticker.split(":", 1)[0].upper() if ":" in ticker else ""
+        if exchange == "SSE" and symbol.startswith("000"):
+            return AssetType.INDEX
+        if exchange == "SZSE" and symbol.startswith("399"):
+            return AssetType.INDEX
+        return AssetType.STOCK
+
+    def _realtime_match_to_search_result(
+        self, match: RealtimeSearchResult, language: Optional[str]
+    ) -> Dict[str, Any]:
+        try:
+            asset_type = AssetType(match.asset_type)
+        except ValueError:
+            asset_type = AssetType.STOCK
+
+        return {
+            "ticker": match.ticker,
+            "asset_type": asset_type.value,
+            "asset_type_display": self.i18n_service.get_asset_type_display_name(
+                asset_type,
+                language,
+            ),
+            "names": {
+                "en-US": match.name,
+                "zh-CN": match.name,
+                "zh_CN": match.name,
+            },
+            "display_name": match.name,
+            "exchange": match.exchange,
+            "country": match.country,
+        }
+
+    def _quote_to_asset_detail(
+        self, quote: RealtimeQuote, language: Optional[str]
+    ) -> Dict[str, Any]:
+        asset_type = self._infer_asset_type(quote.ticker, quote.symbol)
+        exchange = quote.ticker.split(":", 1)[0]
+        timestamp = quote.timestamp.isoformat()
+        local_asset_metadata = self._get_local_asset_metadata(quote.ticker)
+        remote_classification = self._get_remote_asset_classification(quote.ticker)
+
+        properties: Dict[str, Any] = {
+            "source": quote.source,
+            "price": str(quote.price),
+        }
+        optional_properties = {
+            "change_percent": quote.change_percent,
+            "change_amount": quote.change,
+            "volume": quote.volume,
+            "turnover": quote.amount,
+            "high": quote.high_price,
+            "low": quote.low_price,
+            "open": quote.open_price,
+            "prev_close": quote.prev_close,
+            "amplitude": quote.amplitude,
+            "turnover_rate": quote.turnover_rate,
+            "volume_ratio": quote.volume_ratio,
+            "pe_ratio": quote.pe_ratio,
+            "pb_ratio": quote.pb_ratio,
+            "market_cap": quote.market_cap,
+            "circulating_market_cap": quote.circulating_market_cap,
+        }
+        for key, value in optional_properties.items():
+            if value is not None:
+                properties[key] = str(value)
+        properties.update(remote_classification)
+        properties.update(local_asset_metadata)
+
+        return {
+            "success": True,
+            "ticker": quote.ticker,
+            "asset_type": asset_type.value,
+            "asset_type_display": self.i18n_service.get_asset_type_display_name(
+                asset_type,
+                language,
+            ),
+            "names": {
+                "en-US": quote.name,
+                "zh-CN": quote.name,
+                "zh_CN": quote.name,
+            },
+            "display_name": quote.name,
+            "descriptions": {},
+            "market_info": {
+                "exchange": exchange,
+                "country": "HK" if exchange == "HKEX" else "CN",
+                "currency": quote.currency,
+                "timezone": "Asia/Hong_Kong"
+                if exchange == "HKEX"
+                else "Asia/Shanghai",
+                "trading_hours": {},
+                "market_status": "unknown",
+            },
+            "source_mappings": {
+                quote.source: quote.symbol,
+            },
+            "properties": properties,
+            "created_at": timestamp,
+            "updated_at": timestamp,
+            "is_active": True,
+        }
+
+    def _get_local_asset_metadata(self, ticker: str) -> Dict[str, Any]:
+        try:
+            from ...db.repositories.asset_repository import get_asset_repository
+
+            asset_repo = get_asset_repository()
+            db_asset = asset_repo.get_asset_by_symbol(ticker)
+        except Exception as exc:
+            logger.debug("Could not load local asset metadata for {}: {}", ticker, exc)
+            return {}
+
+        if not db_asset:
+            return {}
+
+        metadata: Dict[str, Any] = {}
+        if db_asset.sector:
+            metadata["sector"] = db_asset.sector
+        if db_asset.description:
+            metadata["business_summary"] = db_asset.description
+
+        asset_metadata = db_asset.asset_metadata or {}
+        if isinstance(asset_metadata, dict):
+            for key in ("industry", "sector", "business_summary"):
+                value = asset_metadata.get(key)
+                if value:
+                    metadata[key] = value
+
+        config = db_asset.config or {}
+        if isinstance(config, dict):
+            for key in ("industry", "sector", "business_summary"):
+                value = config.get(key)
+                if value and key not in metadata:
+                    metadata[key] = value
+
+        return metadata
+
+    def _get_remote_asset_classification(self, ticker: str) -> Dict[str, Any]:
+        get_classification = getattr(
+            self.realtime_quote_service,
+            "get_classification",
+            None,
+        )
+        if get_classification is None:
+            return {}
+
+        classification = get_classification(ticker)
+        if classification is None:
+            return {}
+
+        metadata: Dict[str, Any] = {}
+        if classification.sector:
+            metadata["sector"] = classification.sector
+        if classification.industry:
+            metadata["industry"] = classification.industry
+        if classification.business_summary:
+            metadata["business_summary"] = classification.business_summary
+        if metadata:
+            metadata["classification_source"] = classification.source
+        return metadata
 
     @property
     def watchlist_repository(self):
@@ -43,6 +233,7 @@ class AssetService:
         countries: Optional[List[str]] = None,
         limit: int = 50,
         language: Optional[str] = None,
+        use_fallback: bool = True,
     ) -> Dict[str, Any]:
         """Search for assets with localization support.
 
@@ -78,8 +269,49 @@ class AssetService:
                 language=language or get_i18n_config().language,
             )
 
+            quick_quote = self.realtime_quote_service.get_quote(query)
+            if quick_quote:
+                return {
+                    "success": True,
+                    "results": [
+                        self._quote_to_search_result(quick_quote, language),
+                    ],
+                    "count": 1,
+                    "query": query,
+                    "filters": {
+                        "asset_types": asset_types,
+                        "exchanges": exchanges,
+                        "countries": countries,
+                        "limit": limit,
+                    },
+                    "language": language or get_i18n_config().language,
+                }
+
+            realtime_matches = self.realtime_quote_service.search(query, limit=limit)
+            if realtime_matches:
+                result_dicts = [
+                    self._realtime_match_to_search_result(match, language)
+                    for match in realtime_matches
+                ]
+                return {
+                    "success": True,
+                    "results": result_dicts,
+                    "count": len(result_dicts),
+                    "query": query,
+                    "filters": {
+                        "asset_types": asset_types,
+                        "exchanges": exchanges,
+                        "countries": countries,
+                        "limit": limit,
+                    },
+                    "language": language or get_i18n_config().language,
+                }
+
             # Perform search
-            results = self.adapter_manager.search_assets(search_query)
+            results = self.adapter_manager.search_assets(
+                search_query,
+                use_fallback=use_fallback,
+            )
 
             # Localize results
             localized_results = self.i18n_service.localize_search_results(
@@ -103,6 +335,11 @@ class AssetService:
                     "country": result.country,
                 }
                 result_dicts.append(result_dict)
+
+            if not result_dicts:
+                quote = self.realtime_quote_service.get_quote(query)
+                if quote:
+                    result_dicts.append(self._quote_to_search_result(quote, language))
 
             return {
                 "success": True,
@@ -135,6 +372,10 @@ class AssetService:
             Dictionary containing asset information
         """
         try:
+            realtime_quote = self.realtime_quote_service.get_quote(ticker)
+            if realtime_quote:
+                return self._quote_to_asset_detail(realtime_quote, language)
+
             asset = self.adapter_manager.get_asset_info(ticker)
 
             if not asset:
@@ -192,6 +433,98 @@ class AssetService:
             Dictionary containing price information
         """
         try:
+            realtime_quote = self.realtime_quote_service.get_quote(ticker)
+            if realtime_quote:
+                asset_type = None
+                try:
+                    from ...db.repositories.asset_repository import get_asset_repository
+
+                    asset_repo = get_asset_repository()
+                    db_asset = asset_repo.get_asset_by_symbol(ticker)
+                    if db_asset:
+                        asset_type = db_asset.asset_type
+                except Exception as e:
+                    logger.debug(
+                        f"Could not get asset_type from database for {ticker}: {e}"
+                    )
+
+                change_percent = (
+                    float(realtime_quote.change_percent)
+                    if realtime_quote.change_percent is not None
+                    else None
+                )
+
+                return {
+                    "success": True,
+                    "ticker": realtime_quote.ticker,
+                    "price": float(realtime_quote.price),
+                    "price_formatted": self.i18n_service.format_currency_amount(
+                        float(realtime_quote.price),
+                        realtime_quote.currency,
+                        language,
+                        asset_type,
+                    ),
+                    "currency": realtime_quote.currency,
+                    "timestamp": realtime_quote.timestamp.isoformat(),
+                    "volume": float(realtime_quote.volume)
+                    if realtime_quote.volume is not None
+                    else None,
+                    "open_price": float(realtime_quote.open_price)
+                    if realtime_quote.open_price is not None
+                    else None,
+                    "high_price": float(realtime_quote.high_price)
+                    if realtime_quote.high_price is not None
+                    else None,
+                    "low_price": float(realtime_quote.low_price)
+                    if realtime_quote.low_price is not None
+                    else None,
+                    "close_price": float(realtime_quote.price),
+                    "change": float(realtime_quote.change)
+                    if realtime_quote.change is not None
+                    else None,
+                    "change_percent": change_percent,
+                    "change_percent_formatted": self.i18n_service.format_percentage_change(
+                        change_percent, language
+                    )
+                    if change_percent is not None
+                    else None,
+                    "market_cap": float(realtime_quote.market_cap)
+                    if realtime_quote.market_cap is not None
+                    else None,
+                    "market_cap_formatted": self.i18n_service.format_market_cap(
+                        float(realtime_quote.market_cap),
+                        realtime_quote.currency,
+                        language,
+                    )
+                    if realtime_quote.market_cap is not None
+                    else None,
+                    "circulating_market_cap": float(
+                        realtime_quote.circulating_market_cap
+                    )
+                    if realtime_quote.circulating_market_cap is not None
+                    else None,
+                    "circulating_market_cap_formatted": self.i18n_service.format_market_cap(
+                        float(realtime_quote.circulating_market_cap),
+                        realtime_quote.currency,
+                        language,
+                    )
+                    if realtime_quote.circulating_market_cap is not None
+                    else None,
+                    "turnover_rate": float(realtime_quote.turnover_rate)
+                    if realtime_quote.turnover_rate is not None
+                    else None,
+                    "volume_ratio": float(realtime_quote.volume_ratio)
+                    if realtime_quote.volume_ratio is not None
+                    else None,
+                    "pe_ratio": float(realtime_quote.pe_ratio)
+                    if realtime_quote.pe_ratio is not None
+                    else None,
+                    "pb_ratio": float(realtime_quote.pb_ratio)
+                    if realtime_quote.pb_ratio is not None
+                    else None,
+                    "source": realtime_quote.source,
+                }
+
             price_data = self.adapter_manager.get_real_time_price(ticker)
 
             if not price_data:
@@ -281,8 +614,6 @@ class AssetService:
             Dictionary containing price data for all tickers
         """
         try:
-            price_data = self.adapter_manager.get_multiple_prices(tickers)
-
             # Get asset_types from database for all tickers in batch
             asset_types = {}
             try:
@@ -297,8 +628,58 @@ class AssetService:
                 logger.debug(f"Could not get asset_types from database: {e}")
 
             formatted_prices = {}
+            missing_tickers = []
 
-            for ticker, price in price_data.items():
+            for ticker in tickers:
+                quote = self.realtime_quote_service.get_quote(ticker)
+                if not quote:
+                    missing_tickers.append(ticker)
+                    continue
+
+                asset_type = asset_types.get(ticker)
+                change_percent = (
+                    float(quote.change_percent)
+                    if quote.change_percent is not None
+                    else None
+                )
+                formatted_prices[ticker] = {
+                    "price": float(quote.price),
+                    "price_formatted": self.i18n_service.format_currency_amount(
+                        float(quote.price), quote.currency, language, asset_type
+                    ),
+                    "currency": quote.currency,
+                    "timestamp": quote.timestamp.isoformat(),
+                    "change": float(quote.change)
+                    if quote.change is not None
+                    else None,
+                    "change_percent": change_percent,
+                    "change_percent_formatted": self.i18n_service.format_percentage_change(
+                        change_percent, language
+                    )
+                    if change_percent is not None
+                    else None,
+                    "volume": float(quote.volume)
+                    if quote.volume is not None
+                    else None,
+                    "market_cap": float(quote.market_cap)
+                    if quote.market_cap is not None
+                    else None,
+                    "market_cap_formatted": self.i18n_service.format_market_cap(
+                        float(quote.market_cap), quote.currency, language
+                    )
+                    if quote.market_cap is not None
+                    else None,
+                    "source": quote.source,
+                }
+
+            price_data = (
+                self.adapter_manager.get_multiple_prices(missing_tickers)
+                if missing_tickers
+                else {}
+            )
+
+            for ticker in missing_tickers:
+                price = price_data.get(ticker)
                 if price:
                     asset_type = asset_types.get(ticker)
                     formatted_prices[ticker] = {
@@ -368,10 +749,76 @@ class AssetService:
             )
 
             if not historical_prices:
+                get_history = getattr(
+                    self.realtime_quote_service, "get_historical_prices", None
+                )
+                if get_history is not None:
+                    realtime_history = get_history(
+                        ticker,
+                        start_date,
+                        end_date,
+                        interval,
+                    )
+                    if realtime_history:
+                        formatted_prices = [
+                            self._realtime_history_to_dict(price)
+                            for price in realtime_history
+                        ]
+                        return {
+                            "success": True,
+                            "ticker": ticker,
+                            "start_date": start_date.isoformat(),
+                            "end_date": end_date.isoformat(),
+                            "interval": interval,
+                            "currency": formatted_prices[0]["currency"],
+                            "prices": formatted_prices,
+                            "count": len(formatted_prices),
+                        }
+
+                realtime_quote = self.realtime_quote_service.get_quote(ticker)
+                if not realtime_quote:
+                    return {
+                        "success": False,
+                        "error": "Historical price data not available",
+                        "ticker": ticker,
+                    }
+
                 return {
-                    "success": False,
-                    "error": "Historical price data not available",
-                    "ticker": ticker,
+                    "success": True,
+                    "ticker": realtime_quote.ticker,
+                    "start_date": start_date.isoformat(),
+                    "end_date": end_date.isoformat(),
+                    "interval": interval,
+                    "currency": realtime_quote.currency,
+                    "prices": [
+                        {
+                            "ticker": realtime_quote.ticker,
+                            "timestamp": realtime_quote.timestamp.isoformat(),
+                            "price": float(realtime_quote.price),
+                            "open_price": float(realtime_quote.open_price)
+                            if realtime_quote.open_price is not None
+                            else None,
+                            "high_price": float(realtime_quote.high_price)
+                            if realtime_quote.high_price is not None
+                            else None,
+                            "low_price": float(realtime_quote.low_price)
+                            if realtime_quote.low_price is not None
+                            else None,
+                            "close_price": float(realtime_quote.price),
+                            "volume": float(realtime_quote.volume)
+                            if realtime_quote.volume is not None
+                            else None,
+                            "change": float(realtime_quote.change)
+                            if realtime_quote.change is not None
+                            else None,
+                            "change_percent": float(realtime_quote.change_percent)
+                            if realtime_quote.change_percent is not None
+                            else None,
+                            "currency": realtime_quote.currency,
+                            "source": realtime_quote.source,
+                        }
+                    ],
+                    "count": 1,
                 }
 
             # Format historical price data with localization
@@ -419,6 +866,35 @@ class AssetService:
         except Exception as e:
             logger.error(f"Error getting historical prices for {ticker}: {e}")
             return {"success": False, "error": str(e), "ticker": ticker}
+
+    def _realtime_history_to_dict(
+        self, price_data: RealtimeHistoricalPrice
+    ) -> Dict[str, Any]:
+        close_price = getattr(price_data, "close_price", None)
+        if close_price is None:
+            close_price = getattr(price_data, "price", None)
+        return {
+            "ticker": price_data.ticker,
+            "timestamp": price_data.timestamp.isoformat(),
+            "price": float(getattr(price_data, "price")),
+            "open_price": float(price_data.open_price)
+            if price_data.open_price is not None
+            else None,
+            "high_price": float(price_data.high_price)
+            if price_data.high_price is not None
+            else None,
+            "low_price": float(price_data.low_price)
+            if price_data.low_price is not None
+            else None,
+            "close_price": float(close_price) if close_price is not None else None,
+            "volume": float(price_data.volume) if price_data.volume is not None else None,
+            "change": float(price_data.change) if price_data.change is not None else None,
+            "change_percent": float(price_data.change_percent)
+            if price_data.change_percent is not None
+            else None,
+            "currency": price_data.currency,
+            "source": price_data.source,
+        }
 
     def create_watchlist(
         self,
@@ -588,11 +1064,19 @@ class AssetService:
 
             # Build asset data
             for item in sorted(watchlist.items, key=lambda x: x.order_index):
+                display_name = item.display_name
+                if not display_name:
+                    display_name = self.i18n_service.get_localized_asset_name(
+                        item.ticker, language
+                    )
+                if not display_name or display_name == item.ticker:
+                    quote = self.realtime_quote_service.get_quote(item.ticker)
+                    if quote:
+                        display_name = quote.name
+
                 asset_data = {
                     "ticker": item.ticker,
-                    "display_name": self.i18n_service.get_localized_asset_name(
-                        item.ticker, language
-                    ),
+                    "display_name": display_name,
                     "added_at": item.added_at.isoformat(),
                     "order": item.order_index,
                     "notes": item.notes or "",

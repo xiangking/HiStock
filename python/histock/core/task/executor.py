@@ -3,22 +3,26 @@ import json
 from datetime import datetime, timezone
 from typing import AsyncGenerator, Awaitable, Callable, Iterable, Optional
 
-from a2a.types import TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
 from loguru import logger
 
-from histock.core.agent.connect import RemoteConnections
 from histock.core.agent.responses import EventPredicates
+from histock.core.agent.runtime import (
+    AgentRunContext,
+    AgentRunInput,
+    LocalAgentRuntime,
+    get_local_agent_runtime,
+)
 from histock.core.constants import (
-    CURRENT_CONTEXT,
     DEPENDENCIES,
-    LANGUAGE,
     METADATA,
-    TIMEZONE,
-    USER_PROFILE,
 )
 from histock.core.conversation.service import ConversationService
 from histock.core.event.factory import ResponseFactory
-from histock.core.event.router import RouteResult, SideEffectKind
+from histock.core.event.router import (
+    AgentEventRouteContext,
+    SideEffectKind,
+    route_agent_stream_event,
+)
 from histock.core.event.service import EventResponseService
 from histock.core.memory.injector import get_full_history_as_messages
 from histock.core.plan.models import ExecutionPlan
@@ -26,6 +30,7 @@ from histock.core.task.models import Task, TaskStatus
 from histock.core.task.service import DEFAULT_EXECUTION_POLL_INTERVAL, TaskService
 from histock.core.task.temporal import calculate_next_execution_delay
 from histock.core.types import (
+    AgentDependencies,
     BaseResponse,
     ComponentType,
     ScheduledTaskComponentContent,
@@ -34,7 +39,7 @@ from histock.core.types import (
 )
 from histock.utils.i18n_utils import get_current_language, get_current_timezone
 from histock.utils.user_profile_utils import get_user_profile_metadata
-from histock.utils.uuid import generate_item_id, generate_task_id, generate_uuid
+from histock.utils.uuid import generate_item_id, generate_task_id
 
 
 class ScheduledTaskResultAccumulator:
@@ -98,13 +103,13 @@ class TaskExecutor:
 
     def __init__(
         self,
-        agent_connections: RemoteConnections,
         task_service: TaskService,
         event_service: EventResponseService,
         conversation_service: ConversationService,
+        agent_runtime: LocalAgentRuntime | None = None,
         poll_interval: float = DEFAULT_EXECUTION_POLL_INTERVAL,
     ) -> None:
-        self._agent_connections = agent_connections
+        self._agent_runtime = agent_runtime or get_local_agent_runtime()
         self._task_service = task_service
         self._event_service = event_service
         self._conversation_service = conversation_service
@@ -247,17 +252,15 @@ class TaskExecutor:
 
         exec_metadata = dict(metadata or {})
         exec_metadata.setdefault(METADATA, {})
-        exec_metadata.setdefault(
-            DEPENDENCIES,
-
-            {
-                USER_PROFILE: get_user_profile_metadata(task.user_id),
-                CURRENT_CONTEXT: {},
-                LANGUAGE: get_current_language(),
-                TIMEZONE: get_current_timezone(),
-                "model_config": task.llm_config,
-            },
+        dependencies = AgentDependencies.from_mapping(exec_metadata.get(DEPENDENCIES))
+        dependencies.user_profile = (
+            dependencies.user_profile or get_user_profile_metadata(task.user_id)
         )
+        dependencies.current_context = dependencies.current_context or {}
+        dependencies.language = dependencies.language or get_current_language()
+        dependencies.timezone = dependencies.timezone or get_current_timezone()
+        dependencies.llm_config = dependencies.llm_config or task.llm_config
+        exec_metadata[DEPENDENCIES] = dependencies
 
         # Context Injection: Fetch full history and inject into dependencies
         if conversation_id:
@@ -268,17 +271,8 @@ class TaskExecutor:
                 history_messages = await get_full_history_as_messages(
                     conversation_id, self._conversation_service.manager
                 )
-                # Helper to serialise messages to dicts because Message objects might not be JSON serializable
-                # recursively if passed via HTTP (though LocalAgentClient passes them as objects)
-                # But to be safe and compatible with remote agents, we might want to serialize.
-                # However, LocalAgentClient will pass this dict directly to the agent instance.
-                # BaseAgent.stream expects dependencies.
-                # Let's verify if Message objects are pickle-able or if we should convert to dicts.
-                # agno.Message is a Pydantic model (v1 or v2).
-                # To be safe, let's keep them as objects for local execution,
-                # but if we were going remote, A2A might complain if not JSON.
-                # Given we are fixing for Local NewsAgent, objects are better.
-                exec_metadata[DEPENDENCIES]["history_messages"] = history_messages
+                # Keep Agno Message objects intact for local in-process agents.
+                dependencies.history_messages = history_messages
             except Exception as e:
                 logger.warning(
                     f"Failed to inject history for conversation {conversation_id}: {e}"
@@ -356,119 +350,75 @@ class TaskExecutor:
     ) -> AsyncGenerator[BaseResponse, None]:
         agent_name = task.agent_name
 
-        # Emit a tool-call STARTED event for invoking the agent (get_client)
-        tool_call_id = generate_uuid("toolcall")
-        tool_task_id = generate_task_id()
-        tool_name = "connect_agent"
-        yield await self._event_service.emit(
-            self._event_service.factory.tool_call(
-                task.conversation_id,
-                thread_id,
-                task_id=tool_task_id,
-                event=StreamResponseEvent.TOOL_CALL_STARTED,
-                tool_call_id=tool_call_id,
-                tool_name=tool_name,
-            )
-        )
+        if self._agent_runtime.can_run(agent_name):
+            async for response in self._execute_local_task_run(
+                task, thread_id, metadata
+            ):
+                yield response
+            return
 
-        logger.info(
-            "_execute_single_task_run: acquiring client for agent {} (task={})",
-            agent_name,
-            task.task_id,
-        )
-        client = await self._agent_connections.get_client(agent_name)
-        logger.info(
-            "_execute_single_task_run: acquired client for agent {} (task={})",
-            agent_name,
-            task.task_id,
-        )
-        if not client:
-            # Emit a TOOL_CALL_COMPLETED with a failure message (no client)
-            yield await self._event_service.emit(
-                self._event_service.factory.tool_call(
-                    task.conversation_id,
-                    thread_id,
-                    task_id=tool_task_id,
-                    event=StreamResponseEvent.TOOL_CALL_COMPLETED,
-                    tool_call_id=tool_call_id,
-                    tool_name=tool_name,
-                    tool_result=f"ERROR: could not connect to agent {agent_name}",
-                )
-            )
-            raise RuntimeError(f"Could not connect to agent {agent_name}")
+        raise RuntimeError(f"Local agent '{agent_name}' is not registered")
 
-        # Emit a TOOL_CALL_COMPLETED indicating successful client acquisition
-        yield await self._event_service.emit(
-            self._event_service.factory.tool_call(
-                task.conversation_id,
-                thread_id,
-                task_id=tool_task_id,
-                event=StreamResponseEvent.TOOL_CALL_COMPLETED,
-                tool_call_id=tool_call_id,
-                tool_name=tool_name,
-                tool_result="connected",
-            )
-        )
+    async def _execute_local_task_run(
+        self,
+        task: Task,
+        thread_id: str,
+        metadata: dict,
+    ) -> AsyncGenerator[BaseResponse, None]:
+        """Execute a task through the in-process local agent runtime."""
 
-        logger.info(
-            "_execute_single_task_run: sending message to agent {} (task={})",
-            agent_name,
-            task.task_id,
-        )
-        remote_response = await client.send_message(
-            task.query,
+        started = self._event_service.factory.task_started(
             conversation_id=task.conversation_id,
-            metadata=metadata,
+            thread_id=thread_id,
+            task_id=task.task_id,
+            agent_name=task.agent_name,
+        )
+        yield await self._event_service.emit(started)
+
+        run_input = AgentRunInput(
+            query=task.query,
+            agent_name=task.agent_name,
+            context=AgentRunContext(
+                conversation_id=task.conversation_id,
+                thread_id=thread_id,
+                task_id=task.task_id,
+                user_id=task.user_id,
+                dependencies=AgentDependencies.from_mapping(
+                    metadata.get(DEPENDENCIES)
+                ),
+            ),
         )
 
         accumulator = ScheduledTaskResultAccumulator(task)
-        async for remote_task, event in remote_response:
-            if event is None and remote_task.status.state == TaskState.submitted:
-                task.remote_task_ids.append(remote_task.id)
-                started = self._event_service.factory.task_started(
-                    conversation_id=task.conversation_id,
-                    thread_id=thread_id,
-                    task_id=task.task_id,
-                    agent_name=agent_name,
-                )
-                yield await self._event_service.emit(started)
-                continue
-
-            if isinstance(event, TaskStatusUpdateEvent):
-                route_result: RouteResult = await self._event_service.route_task_status(
-                    task, thread_id, event
-                )
-                responses = accumulator.consume(route_result.responses)
-                for resp in responses:
-                    yield await self._event_service.emit(resp)
-                for side_effect in route_result.side_effects:
-                    if side_effect.kind == SideEffectKind.FAIL_TASK:
-                        await self._task_service.fail_task(
-                            task.task_id, side_effect.reason or ""
-                        )
-                        # Sync the failure back to persisted conversation items
-                        await self._conversation_service.manager.update_task_component_status(
-                            task_id=task.task_id,
-                            status=TaskStatus.FAILED.value,
-                            error_reason=side_effect.reason,
-                        )
-                if route_result.done:
-                    return
-                continue
-
-            if isinstance(event, TaskArtifactUpdateEvent):
-                logger.info(
-                    "Received unexpected artifact update for task {}: {}",
-                    task.task_id,
-                    event,
-                )
-                continue
+        route_context = AgentEventRouteContext(
+            conversation_id=task.conversation_id,
+            thread_id=thread_id,
+            task_id=task.task_id,
+            agent_name=task.agent_name,
+        )
+        async for agent_response in self._agent_runtime.stream(run_input):
+            route_result = route_agent_stream_event(
+                self._event_service.factory, route_context, agent_response
+            )
+            responses = accumulator.consume(route_result.responses)
+            for resp in responses:
+                yield await self._event_service.emit(resp)
+            for side_effect in route_result.side_effects:
+                if side_effect.kind == SideEffectKind.FAIL_TASK:
+                    await self._task_service.fail_task(
+                        task.task_id, side_effect.reason or ""
+                    )
+                    await self._conversation_service.manager.update_task_component_status(
+                        task_id=task.task_id,
+                        status=TaskStatus.FAILED.value,
+                        error_reason=side_effect.reason,
+                    )
+            if route_result.done:
+                break
 
         final_component = accumulator.finalize(self._event_service.factory)
         if final_component is not None:
             yield await self._event_service.emit(final_component)
-
-        return
 
     async def _sleep_with_cancellation(self, task: Task, delay: float) -> None:
         remaining = delay

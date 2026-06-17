@@ -22,5 +22,6 @@ export function useChartResize(
     return () => {
       window.removeEventListener("resize", handleResize);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ref is stable; user deps are spread intentionally
   }, [chartInstance, ...dependencies]);
 }

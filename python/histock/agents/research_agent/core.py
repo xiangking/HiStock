@@ -22,7 +22,7 @@ from histock.agents.research_agent.sources import (
 )
 from histock.agents.utils.context import build_ctx_from_dep
 from histock.core.agent import streaming
-from histock.core.types import BaseAgent, StreamResponse
+from histock.core.types import AgentDependencies, AgentStreamEvent, BaseAgent
 from histock.utils.env import agent_debug_mode_enabled
 
 
@@ -79,7 +79,7 @@ class ResearchAgent(BaseAgent):
         conversation_id: str,
         task_id: str,
         dependencies: Optional[Dict] = None,
-    ) -> AsyncGenerator[StreamResponse, None]:
+    ) -> AsyncGenerator[AgentStreamEvent, None]:
         # Inject current date into instructions
         date_context = self._get_date_context()
         # Ensure instruction is a list of strings if it was a list
@@ -89,12 +89,12 @@ class ResearchAgent(BaseAgent):
             
         dynamic_instructions = base_instructions + date_context
 
-        # Prepare history if provided
-        history_messages = []
-        if dependencies and "history_messages" in dependencies:
-            history_messages = dependencies["history_messages"]
-            if history_messages:
-                logger.info(f"Injecting {len(history_messages)} history messages into ResearchAgent")
+        agent_dependencies = AgentDependencies.from_mapping(dependencies)
+        history_messages = agent_dependencies.history_messages
+        if history_messages:
+            logger.info(
+                f"Injecting {len(history_messages)} history messages into ResearchAgent"
+            )
 
         # Create ephemeral agent for this run key to handle dynamic instructions
         executor_agent = Agent(
@@ -153,12 +153,12 @@ class ResearchAgent(BaseAgent):
         )
         
         # Prepare history if provided (extract from dependencies in kwargs if available)
-        dependencies = kwargs.get("dependencies")
-        history_messages = []
-        if dependencies and "history_messages" in dependencies:
-            history_messages = dependencies["history_messages"]
-            if history_messages:
-                logger.info(f"Injecting {len(history_messages)} history messages into ResearchAgent.run")
+        dependencies = AgentDependencies.from_mapping(kwargs.get("dependencies"))
+        history_messages = dependencies.history_messages
+        if history_messages:
+            logger.info(
+                f"Injecting {len(history_messages)} history messages into ResearchAgent.run"
+            )
         
         response = await executor_agent.arun(query, history=history_messages)
         return response.content

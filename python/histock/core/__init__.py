@@ -1,6 +1,15 @@
 # Conversation management
-from .agent.decorator import create_wrapped_agent
 from .agent.responses import notification, streaming
+from .agent.runtime import (
+    AgentRunContext,
+    AgentRunInput,
+    AgentRunResult,
+    LocalAgentRegistry,
+    LocalAgentRuntime,
+    LocalAgentSpec,
+    get_local_agent_registry,
+    get_local_agent_runtime,
+)
 from .conversation import (
     Conversation,
     ConversationManager,
@@ -19,9 +28,10 @@ from .task import Task, TaskManager, TaskStatus
 
 # Type system
 from .types import (
+    AgentComponentResult,
+    AgentStreamEvent,
+    AgentToolResult,
     BaseAgent,
-    RemoteAgentResponse,
-    StreamResponse,
     UserInput,
     UserInputMetadata,
 )
@@ -43,11 +53,19 @@ __all__ = [
     # Type system exports
     "UserInput",
     "UserInputMetadata",
+    "AgentComponentResult",
+    "AgentStreamEvent",
+    "AgentToolResult",
     "BaseAgent",
-    "StreamResponse",
-    "RemoteAgentResponse",
-    # Agent utilities
-    "create_wrapped_agent",
+    # Agent runtime
+    "AgentRunContext",
+    "AgentRunInput",
+    "AgentRunResult",
+    "LocalAgentRegistry",
+    "LocalAgentRuntime",
+    "LocalAgentSpec",
+    "get_local_agent_registry",
+    "get_local_agent_runtime",
     # Response utilities
     "streaming",
     "notification",

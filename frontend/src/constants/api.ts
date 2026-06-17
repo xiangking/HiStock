@@ -31,6 +31,8 @@ export const SETTING_QUERY_KEYS = {
   memoryList: ["memory"],
   modelProviders: ["model", "providers"],
   modelProviderDetail: queryKeyFn(["model", "detail"]),
+  dataSources: ["data", "sources"],
+  storage: ["settings", "storage"],
 } as const;
 
 const STRATEGY_QUERY_KEYS = {
@@ -44,11 +46,6 @@ const STRATEGY_QUERY_KEYS = {
   strategyPerformance: queryKeyFn(["strategy", "performance"]),
 } as const;
 
-const SYSTEM_QUERY_KEYS = {
-  strategyList: queryKeyFn(["system", "strategy", "list"]),
-  strategyDetail: queryKeyFn(["system", "strategy", "detail"]),
-} as const;
-
 const BOARDROOM_QUERY_KEYS = {
   masterList: ["boardroom", "masters"],
 } as const;
@@ -59,7 +56,6 @@ export const API_QUERY_KEYS = {
   CONVERSATION: CONVERSATION_QUERY_KEYS,
   SETTING: SETTING_QUERY_KEYS,
   STRATEGY: STRATEGY_QUERY_KEYS,
-  SYSTEM: SYSTEM_QUERY_KEYS,
   BOARDROOM: BOARDROOM_QUERY_KEYS,
 } as const;
 
@@ -69,4 +65,8 @@ export const API_QUERY_KEYS = {
  */
 export const USER_LANGUAGE = "en-US";
 
-export const HISTOCK_BACKEND_URL = "http://localhost:8000/api/v1";
+const trimTrailingSlash = (url: string) => url.replace(/\/+$/, "");
+
+export const HISTOCK_BACKEND_URL = trimTrailingSlash(
+  import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:18080/api/v1",
+);

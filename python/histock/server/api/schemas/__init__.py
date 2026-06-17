@@ -13,6 +13,7 @@ from .conversation import (
     ConversationListItem,
     ConversationListResponse,
 )
+from .data_source import DataSourceInfo, DataSourceListData, UpdateDataSourceRequest
 from .i18n import (
     AgentI18nContextData,
     CurrencyFormatData,
@@ -34,6 +35,13 @@ from .i18n import (
     TranslationRequest,
     UserI18nSettingsData,
     UserI18nSettingsRequest,
+)
+from .local_market import (
+    BaoStockValidationData,
+    BaoStockValidationRequest,
+    ImportTdxDayDirRequest,
+    LocalMarketStatusData,
+    LocalMarketSyncData,
 )
 from .model import CheckModelRequest, CheckModelResponse, LLMModelConfigData
 from .task import TaskCancelData
@@ -93,6 +101,16 @@ __all__ = [
     "ConversationListData",
     "ConversationListItem",
     "ConversationListResponse",
+    # Data source schemas
+    "DataSourceInfo",
+    "DataSourceListData",
+    "UpdateDataSourceRequest",
+    # Local market schemas
+    "LocalMarketStatusData",
+    "ImportTdxDayDirRequest",
+    "LocalMarketSyncData",
+    "BaoStockValidationRequest",
+    "BaoStockValidationData",
     # Watchlist schemas
     "WatchlistItemData",
     "WatchlistData",

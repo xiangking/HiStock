@@ -11,24 +11,13 @@ import {
   TrendDarkPng,
   TrendPng,
 } from "@/assets/png";
-import { AutoTrade, Boardroom, NewsPush, ResearchReport, Market } from "@/assets/svg";
-import TradingViewTickerTape from "@/components/tradingview/tradingview-ticker-tape";
+import { Boardroom, Market, NewsPush, ResearchReport } from "@/assets/svg";
 import SvgIcon from "@/components/histock/icon/svg-icon";
 import ChatInputArea from "../agent/components/chat-conversation/chat-input-area";
-import { AgentSuggestionsList, AgentTaskCards } from "./components";
-
-const INDEX_SYMBOLS = [
-  "SSE:000001",   // 上证指数
-  "SZSE:399001",  // 深证成指
-  "SZSE:399006",  // 创业板指
-  "SSE:000300",   // 沪深300
-  "SSE:000688",   // 科创50
-  "INDEX:HSI",    // 恒生指数
-  "NASDAQ:IXIC",  // 纳斯达克
-];
+import { AgentSuggestionsList, AgentTaskCards, StockDynamics } from "./components";
 
 function Home() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
   const navigate = useNavigate();
   const [inputValue, setInputValue] = useState<string>("");
@@ -104,12 +93,8 @@ function Home() {
   return (
     <div className="flex h-full min-w-[800px] flex-col gap-3">
       {allPollTaskList && allPollTaskList.length > 0 ? (
-        <section className="flex w-full flex-1 flex-col items-center justify-between gap-4">
-          <TradingViewTickerTape
-            symbols={INDEX_SYMBOLS}
-            theme={resolvedTheme === "dark" ? "dark" : "light"}
-            locale={i18n.language}
-          />
+        <section className="flex w-full flex-1 flex-col items-center justify-between gap-4 p-6">
+          <StockDynamics />
 
           <div className="scroll-container flex-1">
             <AgentTaskCards tasks={allPollTaskList} />
@@ -128,14 +113,10 @@ function Home() {
           />
         </section>
       ) : (
-        <section className="flex w-full flex-1 flex-col items-center gap-8 rounded-lg bg-card px-6 pt-12">
-          <TradingViewTickerTape
-            symbols={INDEX_SYMBOLS}
-            theme={resolvedTheme === "dark" ? "dark" : "light"}
-            locale={i18n.language}
-          />
+        <section className="flex w-full flex-1 flex-col items-center gap-8 rounded-lg bg-card px-6 pt-6">
+          <StockDynamics />
 
-          <h1 className="mt-16 font-medium text-3xl text-foreground">
+          <h1 className="mt-8 font-medium text-3xl text-foreground">
             {t("home.hello")}
           </h1>
 

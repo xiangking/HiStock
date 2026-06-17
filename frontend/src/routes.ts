@@ -18,7 +18,6 @@ export default [
 
   route("/market", "app/market/factor-market.tsx"),
 
-
   route("/boardroom", "app/boardroom/boardroom.tsx"),
 
   // Top-level feature pages (internally use agents)
@@ -38,11 +37,9 @@ export default [
     layout("app/setting/_layout.tsx", [
       index("app/setting/models.tsx"),
       route("/general", "app/setting/general.tsx"),
+      route("/data-sources", "app/setting/data-sources.tsx"),
 
       route("/masters", "app/setting/masters.tsx"),
     ]),
   ]),
-
-  // router for test components
-  route("/test", "app/test.tsx"),
 ] satisfies RouteConfig;

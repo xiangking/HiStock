@@ -10,13 +10,34 @@ export default function StockFundamentals({ data }: StockFundamentalsProps) {
     const { t } = useTranslation();
     const { properties } = data;
 
+    const formatNumber = (value?: string) => {
+        if (!value) return "-";
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return value;
+        return numeric.toFixed(2);
+    };
+
+    const formatPercent = (value?: string) => {
+        if (!value) return "-";
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return value;
+        return `${numeric.toFixed(2)}%`;
+    };
+
+    const formatCnyMarketCap = (value?: string) => {
+        if (!value) return "-";
+        const numeric = Number(value);
+        if (!Number.isFinite(numeric)) return value;
+        return `${(numeric / 100_000_000).toFixed(2)}亿`;
+    };
+
     const metrics = [
-        { label: t("home.stock.pe_ratio"), value: properties.pe_ratio },
-        { label: t("home.stock.pb_ratio"), value: properties.pb_ratio },
-        { label: t("home.stock.turnover_rate"), value: properties.turnover_rate ? `${properties.turnover_rate}%` : "-" },
-        { label: t("home.stock.volume_ratio"), value: properties.volume_ratio },
-        { label: t("home.stock.market_cap"), value: properties.market_cap }, // Format this? e.g. 1.2T
-        { label: t("home.stock.circulating_market_cap"), value: properties.circulating_market_cap },
+        { label: t("home.stock.pe_ratio"), value: formatNumber(properties.pe_ratio) },
+        { label: t("home.stock.pb_ratio"), value: formatNumber(properties.pb_ratio) },
+        { label: t("home.stock.turnover_rate"), value: formatPercent(properties.turnover_rate) },
+        { label: t("home.stock.volume_ratio"), value: formatNumber(properties.volume_ratio) },
+        { label: t("home.stock.market_cap"), value: formatCnyMarketCap(properties.market_cap) },
+        { label: t("home.stock.circulating_market_cap"), value: formatCnyMarketCap(properties.circulating_market_cap) },
         { label: t("home.stock.sector"), value: properties.sector },
         { label: t("home.stock.industry"), value: properties.industry },
     ];

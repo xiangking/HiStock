@@ -10,7 +10,7 @@ export function AutoUpdateCheck() {
   const checkIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || import.meta.env.DEV) return;
 
     // Initial check after delay
     const initialTimer = setTimeout(() => {

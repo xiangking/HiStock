@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 
 class ConversationStatus(str, Enum):
@@ -34,8 +34,9 @@ class Conversation(BaseModel):
         default=ConversationStatus.ACTIVE, description="Conversation status"
     )
 
-    class Config:
-        json_encoders = {datetime: lambda v: v.isoformat()}
+    @field_serializer("created_at", "updated_at")
+    def _serialize_datetime(self, value: datetime) -> str:
+        return value.isoformat()
 
     @property
     def is_active(self) -> bool:

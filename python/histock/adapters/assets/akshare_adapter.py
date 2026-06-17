@@ -144,24 +144,34 @@ class AKShareAdapter(BaseDataAdapter):
         self._stock_list_cache_time = None
         self._spot_cache_df = None  # Full spot data (for get_asset_info)
         self._spot_cache_time = None
-        
-        # Pre-load lightweight stock list cache for instant search
-        import threading
-        def _preload_cache():
-            try:
-                logger.info("Pre-loading A-share stock list (code+name only)...")
-                # Use lightweight API - only returns code and name, very fast
-                df = ak.stock_info_a_code_name()
-                if df is not None and not df.empty:
-                    self._stock_list_cache = df
-                    self._stock_list_cache_time = datetime.now()
-                    logger.info(f"Pre-loaded {len(df)} A-share stocks into cache (lightweight)")
-            except Exception as e:
-                logger.warning(f"Failed to pre-load A-share cache: {e}")
-        
-        threading.Thread(target=_preload_cache, daemon=True).start()
-        
+        self._stock_list_cache_loading = False
+
         logger.info("AKShare adapter initialized with caching and field mapping")
+
+    def _load_stock_list_cache(self) -> Optional[pd.DataFrame]:
+        """Load the lightweight A-share code/name cache on demand."""
+
+        if self._stock_list_cache is not None and self._stock_list_cache_time:
+            if datetime.now() - self._stock_list_cache_time < timedelta(hours=24):
+                return self._stock_list_cache
+
+        if self._stock_list_cache_loading:
+            return self._stock_list_cache
+
+        self._stock_list_cache_loading = True
+        try:
+            logger.info("Loading A-share stock list cache on demand...")
+            df = ak.stock_info_a_code_name()
+            if df is not None and not df.empty:
+                self._stock_list_cache = df
+                self._stock_list_cache_time = datetime.now()
+                logger.info("Loaded %s A-share stocks into cache", len(df))
+        except Exception as e:
+            logger.warning("Failed to load A-share cache: %s", e)
+        finally:
+            self._stock_list_cache_loading = False
+
+        return self._stock_list_cache
 
     def _retry_call(self, func, *args, **kwargs):
         """Execute function with retry logic and exponential backoff.

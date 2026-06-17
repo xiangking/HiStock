@@ -190,4 +190,34 @@
       overflow-y: auto;
     }
   }
+
+  .ticker-tape-viewport {
+    overflow: hidden;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black 24px,
+      black calc(100% - 24px),
+      transparent
+    );
+  }
+
+  .ticker-tape-track {
+    animation: ticker-tape-scroll 38s linear infinite;
+    width: max-content;
+  }
+
+  .ticker-tape-viewport:hover .ticker-tape-track {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes ticker-tape-scroll {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(-50%);
+  }
 }

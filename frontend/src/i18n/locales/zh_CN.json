@@ -2,12 +2,6 @@
   "general": {
     "title": "通用",
     "description": "管理您的首选项和应用程序设置。",
-    "account": {
-      "title": "账户",
-      "signInDesc": "登录以开始使用 HiStock AI 功能。",
-      "signOut": "退出登录",
-      "signIn": "登录"
-    },
     "language": {
       "title": "语言和区域",
       "description": "选择您喜欢的应用程序语言和区域格式。",
@@ -33,6 +27,16 @@
       "greenUpRedDown": "绿涨红跌",
       "redUpGreenDown": "红涨绿跌"
     },
+    "storage": {
+      "title": "数据存放位置",
+      "description": "选择本地数据库、行情数据和大体量运行文件的存放目录。",
+      "default": "默认",
+      "placeholder": "输入本地文件夹路径",
+      "choose": "选择",
+      "saved": "数据位置已保存。重启 HiStock 后完全生效。",
+      "error": "保存数据位置失败",
+      "chooseError": "打开文件夹选择器失败"
+    },
     "updates": {
       "title": "应用更新",
       "check": "检查更新"
@@ -56,34 +60,12 @@
       "later": "稍后"
     }
   },
-  "auth": {
-    "login": {
-      "title": "登录",
-      "tagline": "首个开源金融智能体平台。",
-      "providers": {
-        "google": "Google",
-        "apple": "Apple"
-      },
-      "actions": {
-        "continueWith": "使用 {{provider}} 继续"
-      },
-      "errors": {
-        "timeout": {
-          "title": "登录超时",
-          "description": "请重试。"
-        },
-        "failed": {
-          "title": "使用 {{provider}} 登录失败",
-          "description": "错误信息：{{info}}"
-        }
-      }
-    }
-  },
   "settings": {
     "title": "设置",
     "nav": {
       "models": "模型",
       "general": "通用",
+      "dataSources": "数据源",
       "memory": "记忆"
     },
     "models": {
@@ -118,11 +100,87 @@
       "loading": "加载中...",
       "noMemories": "暂无记忆",
       "delete": "删除"
+    },
+    "dataSources": {
+      "title": "数据源",
+      "description": "管理本地桌面后端使用的免费市场数据源。启动项变更会在下次后端启动时生效。",
+      "noticeTitle": "免费数据源策略",
+      "noticeDescription": "免费数据源适合个人研究，但上游网站和免费 API 可能较慢、受限或临时不可用。HiStock 会通过本地缓存和备用路由减少卡顿。",
+      "noApiKey": "无需 API 密钥",
+      "planned": "计划中",
+      "startupEnabled": "启动时启用",
+      "markets": "市场",
+      "dataTypes": "数据",
+      "limitations": "说明",
+      "defaultState": "使用默认启动状态",
+      "customState": "已保存自定义启动状态",
+      "docs": "文档",
+      "sources": {
+        "akshare": {
+          "name": "AKShare",
+          "description": "免费的中文市场数据适配器，支持 A 股搜索、行情、指数和常用金融数据集。",
+          "freeTier": "免费且无需密钥",
+          "dataTypes": {
+            "Search": "搜索",
+            "Quotes": "行情",
+            "Historical prices": "历史价格",
+            "Indices": "指数"
+          },
+          "limitations": {
+            "0": "依赖公开网页数据接口，可用性可能随上游变化。",
+            "1": "部分调用可能较慢，或受到上游站点限流。"
+          }
+        },
+        "baostock": {
+          "name": "BaoStock",
+          "description": "免费的 A 股历史行情数据源，提供轻量 Python SDK。",
+          "freeTier": "免费且无需密钥",
+          "dataTypes": {
+            "Historical prices": "历史价格",
+            "Basic stock data": "股票基础数据"
+          },
+          "limitations": {
+            "0": "主要覆盖中国大陆证券市场。",
+            "1": "默认按需登录，除非显式开启预登录。"
+          }
+        },
+        "yfinance": {
+          "name": "Yahoo Finance",
+          "description": "通过 yfinance 使用的免费全球市场数据源，覆盖股票、ETF、指数和基础财务信息。",
+          "freeTier": "免费且无需密钥",
+          "dataTypes": {
+            "Search": "搜索",
+            "Quotes": "行情",
+            "Historical prices": "历史价格",
+            "Basic fundamentals": "基础财务"
+          },
+          "limitations": {
+            "0": "非官方 Yahoo Finance 访问方式，更适合个人研究。",
+            "1": "不适合作为生产级数据的唯一来源。"
+          }
+        },
+        "tdx_local": {
+          "name": "本地通达信",
+          "description": "基于通达信 .day 文件构建的本地 DuckDB A 股日线数据库。",
+          "freeTier": "免费且无需密钥",
+          "dataTypes": {
+            "Daily prices": "日线价格",
+            "Historical prices": "历史价格",
+            "Local validation": "本地校验"
+          },
+          "limitations": {
+            "0": "使用收盘后日线数据，不是真正的实时行情源。",
+            "1": "首次导入通达信日线包后才会有本地数据。"
+          }
+        }
+      }
     }
   },
   "common": {
     "back": "返回",
     "loading": "加载中...",
+    "save": "保存",
+    "saving": "保存中",
     "settingUpEnvironment": "正在配置环境...",
     "failed": "操作失败"
   },

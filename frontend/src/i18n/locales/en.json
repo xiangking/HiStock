@@ -2,12 +2,6 @@
   "general": {
     "title": "General",
     "description": "Manage your preferences and application settings.",
-    "account": {
-      "title": "Account",
-      "signInDesc": "Sign in to get started with HiStock AI features.",
-      "signOut": "Sign Out",
-      "signIn": "Sign In"
-    },
     "language": {
       "title": "Language and Region",
       "description": "Select your preferred language and regional format for the app.",
@@ -33,6 +27,16 @@
       "greenUpRedDown": "Green Up / Red Down",
       "redUpGreenDown": "Red Up / Green Down"
     },
+    "storage": {
+      "title": "Data Location",
+      "description": "Choose where local databases, market data, and large runtime files are stored.",
+      "default": "Default",
+      "placeholder": "Enter a local folder path",
+      "choose": "Choose",
+      "saved": "Data location saved. Restart HiStock to apply it fully.",
+      "error": "Failed to save data location",
+      "chooseError": "Failed to open folder picker"
+    },
     "updates": {
       "title": "App Updates",
       "check": "Check for Update"
@@ -56,34 +60,12 @@
       "later": "Later"
     }
   },
-  "auth": {
-    "login": {
-      "title": "Sign In",
-      "tagline": "The first open-source platform for financial agents.",
-      "providers": {
-        "google": "Google",
-        "apple": "Apple"
-      },
-      "actions": {
-        "continueWith": "Continue with {{provider}}"
-      },
-      "errors": {
-        "timeout": {
-          "title": "Login timed out",
-          "description": "Please try again."
-        },
-        "failed": {
-          "title": "Failed to sign in with {{provider}}",
-          "description": "Info: {{info}}"
-        }
-      }
-    }
-  },
   "settings": {
     "title": "Settings",
     "nav": {
       "models": "Models",
       "general": "General",
+      "dataSources": "Data Sources",
       "memory": "Memory"
     },
     "models": {
@@ -118,11 +100,44 @@
       "loading": "Loading...",
       "noMemories": "No memories yet",
       "delete": "Delete"
+    },
+    "dataSources": {
+      "title": "Data Sources",
+      "description": "Manage free market data sources used by the local desktop backend. Startup changes apply the next time the backend starts.",
+      "noticeTitle": "Free-source strategy",
+      "noticeDescription": "Free sources are useful for personal research, but upstream websites and free APIs can be slow, limited, or temporarily unavailable. HiStock uses local caching and fallback routing to reduce stalls.",
+      "noApiKey": "No API key",
+      "planned": "Planned",
+      "startupEnabled": "Start on launch",
+      "markets": "Markets",
+      "dataTypes": "Data",
+      "limitations": "Notes",
+      "defaultState": "Using default startup state",
+      "customState": "Custom startup state saved",
+      "docs": "Docs",
+      "sources": {
+        "tdx_local": {
+          "name": "Local TDX",
+          "description": "Local DuckDB A-share daily market database built from TongDaXin .day files.",
+          "freeTier": "Free and keyless",
+          "dataTypes": {
+            "Daily prices": "Daily prices",
+            "Historical prices": "Historical prices",
+            "Local validation": "Local validation"
+          },
+          "limitations": {
+            "0": "Uses end-of-day data; not a true real-time quote source.",
+            "1": "Requires an initial TDX daily package import before it has data."
+          }
+        }
+      }
     }
   },
   "common": {
     "back": "Back",
     "loading": "Loading",
+    "save": "Save",
+    "saving": "Saving",
     "settingUpEnvironment": "Setting up environment...",
     "failed": "Operation failed",
     "noKey": "No Key"

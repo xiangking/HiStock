@@ -100,13 +100,22 @@ export const StockHistoryChart = ({
           ))}
         </TabsList>
       </Tabs>
-      {isLoading ? (
-        <div className="flex h-[300px] items-center justify-center">
-          <div className="text-muted-foreground">Loading...</div>
-        </div>
-      ) : (
-        <Sparkline data={sparklineData} changeType={changeType} height={300} />
-      )}
+      <div className="relative">
+        {isLoading ? (
+          <div className="flex h-[300px] items-center justify-center">
+            <div className="text-muted-foreground">Loading...</div>
+          </div>
+        ) : (
+          <>
+            <Sparkline data={sparklineData} changeType={changeType} height={300} />
+            {sparklineData.length === 1 && (
+              <div className="pointer-events-none absolute right-0 bottom-0 rounded bg-background/80 px-2 py-1 text-muted-foreground text-xs">
+                Historical data is not synced yet
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 };

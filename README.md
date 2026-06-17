@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HiStock-ai/histock/blob/main/LICENSE">
+  <a href="https://github.com/xiangking/HiStock/blob/main/LICENSE">
     <img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License">
   </a>
   <a href="https://python.org">
@@ -109,20 +109,21 @@
 ### Prerequisites
 - Python 3.12+
 - [uv](https://astral.sh/uv) (Recommended package manager)
-- Node.js 18+ (for frontend)
+- [Bun](https://bun.sh/)
+- Rust/Cargo (required by Tauri desktop builds)
 
 ### Installation
 
 ```bash
 # Clone the repository
-git clone https://github.com/HiStock-ai/histock.git
+git clone https://github.com/xiangking/HiStock.git
 cd histock
 
 # Install Python dependencies
 uv sync --group dev
 
-# Install frontend dependencies (optional, for development)
-cd frontend && npm install && cd ..
+# Install desktop UI dependencies
+cd frontend && bun install && cd ..
 ```
 
 ### Launch
@@ -135,7 +136,8 @@ bash start.sh
 .\start.ps1
 ```
 
-Access the application at **http://localhost:1420**
+The launcher builds and opens the HiStock desktop app. HiStock is not started
+as a standalone web application.
 
 ### Configure LLM
 
@@ -163,10 +165,10 @@ histock/
 │       ├── adapters/          # Data Adapters (AkShare, BaoStock)
 │       ├── config/            # Configuration Management
 │       └── utils/             # Utility Functions
-├── frontend/                  # Frontend (React)
+├── frontend/                  # Desktop UI renderer (React, bundled by Tauri)
 │   ├── src/app/               # App Routes & Pages
 │   ├── src/components/        # UI Components
-│   └── src/lib/               # Frontend Utilities
+│   └── src/lib/               # UI Utilities
 └── assets/                    # Branding Assets
 ```
 
@@ -175,7 +177,7 @@ histock/
 | Layer | Technology |
 |-------|------------|
 | Backend | FastAPI, Agno Framework, SQLAlchemy |
-| Frontend | React Router 7, Vite, Tailwind CSS, shadcn/ui, Zustand |
+| Desktop UI | Tauri WebView, React Router 7, Vite, Tailwind CSS, shadcn/ui, Zustand |
 | Data | AkShare, BaoStock, TA-Lib |
 | AI | Multi-Agent Orchestration, Streaming SSE |
 

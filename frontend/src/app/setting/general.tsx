@@ -1,8 +1,12 @@
 import { useTheme } from "next-themes";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useFactoryReset, useSignOut } from "@/api/system";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
+import {
+  useGetStorageSettings,
+  useUpdateStorageSettings,
+} from "@/api/setting";
+import { useFactoryReset } from "@/api/system";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,6 +18,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Field,
   FieldContent,
@@ -22,6 +28,7 @@ import {
   FieldLabel,
   FieldTitle,
 } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
@@ -30,17 +37,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import LoginModal from "@/components/histock/modal/login-modal";
 import { useTauriInfo } from "@/hooks/use-tauri-info";
 import { useUpdateToast } from "@/hooks/use-update-toast";
-import { withTrack } from "@/lib/tracker";
 import type { LanguageCode, StockColorMode } from "@/store/settings-store";
 import {
   useLanguage,
   useSettingsActions,
   useStockColorMode,
 } from "@/store/settings-store";
-import { useIsLoggedIn, useSystemInfo } from "@/store/system-store";
 
 export default function GeneralPage() {
   const { t } = useTranslation();
@@ -50,11 +54,56 @@ export default function GeneralPage() {
   const { setStockColorMode, setLanguage } = useSettingsActions();
   const { checkAndUpdate } = useUpdateToast();
   const { isTauriApp, appVersion } = useTauriInfo();
-  const { email, id } = useSystemInfo();
-  const isLoggedIn = useIsLoggedIn();
+  const { data: storageSettings } = useGetStorageSettings();
+  const [dataDir, setDataDir] = useState("");
+  const {
+    mutateAsync: updateStorageSettings,
+    isPending: isSavingStorageSettings,
+  } = useUpdateStorageSettings();
 
-  const { mutate: signOut } = useSignOut();
+  useEffect(() => {
+    if (storageSettings?.data_dir) {
+      setDataDir(storageSettings.data_dir);
+    }
+  }, [storageSettings?.data_dir]);
+
   const { mutate: reset } = useFactoryReset();
+
+  const handleSaveDataDir = async () => {
+    const trimmed = dataDir.trim();
+    if (!trimmed) return;
+
+    try {
+      await updateStorageSettings({ data_dir: trimmed });
+      toast.success(
+        t(
+          "general.storage.saved",
+          "Data location saved. Restart HiStock to apply it fully.",
+        ),
+      );
+    } catch (error) {
+      toast.error(t("general.storage.error", "Failed to save data location"));
+      console.error(error);
+    }
+  };
+
+  const handleChooseDataDir = async () => {
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const selected = await open({
+        directory: true,
+        multiple: false,
+        title: t("general.storage.title", "Data Location"),
+      });
+      if (typeof selected === "string") {
+        setDataDir(selected);
+      }
+    } catch (error) {
+      toast.error(t("general.storage.chooseError", "Failed to open folder picker"));
+      console.error(error);
+    }
+  };
+
   return (
     <div className="flex flex-1 flex-col gap-4 p-10">
       <div className="flex flex-col gap-1.5">
@@ -65,32 +114,6 @@ export default function GeneralPage() {
       </div>
 
       <FieldGroup className="gap-6">
-        {isTauriApp && (
-          <Field orientation="horizontal">
-            <FieldContent>
-              <FieldTitle className="font-medium text-base">
-                {t("general.account.title")}
-              </FieldTitle>
-              <FieldDescription>
-                {isLoggedIn ? email : t("general.account.signInDesc")}
-              </FieldDescription>
-            </FieldContent>
-            {isLoggedIn ? (
-              <Button
-                variant="outline"
-                onClick={() => signOut()}
-                {...withTrack("logout", { user_id: id })}
-              >
-                {t("general.account.signOut")}
-              </Button>
-            ) : (
-              <LoginModal>
-                <Button>{t("general.account.signIn")}</Button>
-              </LoginModal>
-            )}
-          </Field>
-        )}
-
         <Field orientation="horizontal">
           <FieldContent>
             <FieldTitle className="font-medium text-base">
@@ -187,6 +210,57 @@ export default function GeneralPage() {
           </RadioGroup>
         </Field>
 
+        <Field orientation="horizontal">
+          <FieldContent>
+            <FieldTitle className="font-medium text-base">
+              {t("general.storage.title", "Data Location")}
+            </FieldTitle>
+            <FieldDescription>
+              {t(
+                "general.storage.description",
+                "Choose where local databases, market data, and large runtime files are stored.",
+              )}
+            </FieldDescription>
+            {storageSettings?.default_data_dir && (
+              <p className="text-muted-foreground text-xs">
+                {t("general.storage.default", "Default")}:{" "}
+                <span className="font-mono">
+                  {storageSettings.default_data_dir}
+                </span>
+              </p>
+            )}
+          </FieldContent>
+          <div className="flex w-[420px] items-center gap-2">
+            <Input
+              value={dataDir}
+              onChange={(event) => setDataDir(event.target.value)}
+              placeholder={t(
+                "general.storage.placeholder",
+                "Enter a local folder path",
+              )}
+              className="font-mono text-xs"
+            />
+            {isTauriApp && (
+              <Button variant="outline" onClick={handleChooseDataDir}>
+                {t("general.storage.choose", "Choose")}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              onClick={handleSaveDataDir}
+              disabled={
+                isSavingStorageSettings ||
+                !dataDir.trim() ||
+                dataDir.trim() === storageSettings?.data_dir
+              }
+            >
+              {isSavingStorageSettings
+                ? t("common.saving", "Saving")
+                : t("common.save", "Save")}
+            </Button>
+          </div>
+        </Field>
+
         {isTauriApp && (
           <Field orientation="responsive">
             <FieldTitle className="flex items-center gap-2 font-medium text-base">
@@ -206,8 +280,11 @@ export default function GeneralPage() {
           <h2 className="font-semibold text-lg text-red-600 dark:text-red-400">
             {t("general.danger.title", "Danger Zone")}
           </h2>
-          <p className="text-sm text-red-600/80 dark:text-red-400/80">
-            {t("general.danger.description", "Destructive actions that cannot be undone.")}
+          <p className="text-red-600/80 text-sm dark:text-red-400/80">
+            {t(
+              "general.danger.description",
+              "Destructive actions that cannot be undone.",
+            )}
           </p>
         </div>
 

@@ -12,7 +12,7 @@ from loguru import logger
 from histock.adapters.models import create_model_for_agent
 from histock.config.manager import get_config_manager
 from histock.core.agent.responses import streaming
-from histock.core.types import BaseAgent, StreamResponse
+from histock.core.types import AgentDependencies, AgentStreamEvent, BaseAgent
 from histock.utils.env import agent_debug_mode_enabled
 
 from histock.agents.news_agent.tools import (
@@ -89,23 +89,24 @@ class QuantitativeAnalysisAgent(BaseAgent):
         conversation_id: str,
         task_id: str,
         dependencies: Optional[Dict] = None,
-    ) -> AsyncGenerator[StreamResponse, None]:
+    ) -> AsyncGenerator[AgentStreamEvent, None]:
         """Stream quantitative analysis responses."""
         logger.info(
             f"Processing quant query: {query[:100]}{'...' if len(query) > 100 else ''}"
         )
 
         try:
+            agent_dependencies = AgentDependencies.from_mapping(dependencies)
             # Determine appropriate instruction based on query content
-            is_specific = self._has_quantitative_factors(query, dependencies)
+            is_specific = self._has_quantitative_factors(query, agent_dependencies)
             
             instruction = SPECIFIC_FACTOR_INSTRUCTION if is_specific else GENERAL_QUANT_INSTRUCTION
             
             # If we have specific factors in dependencies, we should inject them into the query 
             # for the LLM to see, even if they aren't in the user-visible query string.
             effective_query = query
-            if is_specific and dependencies and dependencies.get("quantitative_factors"):
-                factor_context = dependencies.get("quantitative_factors")
+            if is_specific and agent_dependencies.quantitative_factors:
+                factor_context = agent_dependencies.quantitative_factors
                 # Prepend to query for LLM context, but this won't change the history
                 # if the agent manages history separately.
                 effective_query = f"[System: User attached Quantitative Factors]\n{factor_context}\n\n[User Message]\n{query}"
@@ -153,8 +154,9 @@ class QuantitativeAnalysisAgent(BaseAgent):
         )
 
         try:
+            dependencies = AgentDependencies.from_mapping(kwargs.get("dependencies"))
             # Determine appropriate instruction based on query content
-            is_specific = self._has_quantitative_factors(query, kwargs.get("dependencies"))
+            is_specific = self._has_quantitative_factors(query, dependencies)
             
             instruction = SPECIFIC_FACTOR_INSTRUCTION if is_specific else GENERAL_QUANT_INSTRUCTION
             
@@ -163,9 +165,8 @@ class QuantitativeAnalysisAgent(BaseAgent):
             
             # Inject factors if present in dependencies
             effective_query = query
-            dependencies = kwargs.get("dependencies")
-            if is_specific and dependencies and dependencies.get("quantitative_factors"):
-                factor_context = dependencies.get("quantitative_factors")
+            if is_specific and dependencies.quantitative_factors:
+                factor_context = dependencies.quantitative_factors
                 effective_query = f"[System: User attached Quantitative Factors]\n{factor_context}\n\n[User Message]\n{query}"
 
             response = await self.quant_agent.arun(effective_query)
@@ -179,14 +180,18 @@ class QuantitativeAnalysisAgent(BaseAgent):
 
             return f"Error processing query: {str(e)}"
 
-    def _has_quantitative_factors(self, query: str, dependencies: Optional[Dict] = None) -> bool:
+    def _has_quantitative_factors(
+        self,
+        query: str,
+        dependencies: AgentDependencies | dict[str, Any] | None = None,
+    ) -> bool:
         """Check if request includes quantitative factors either in query or dependencies."""
         if "[System: User attached Quantitative Factors]" in query:
             return True
-        
-        if dependencies and dependencies.get("quantitative_factors"):
+
+        if AgentDependencies.from_mapping(dependencies).quantitative_factors:
             return True
-            
+
         return False
 
     def get_capabilities(self) -> Dict[str, Any]:

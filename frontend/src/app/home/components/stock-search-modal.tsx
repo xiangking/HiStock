@@ -56,7 +56,10 @@ const StockItem = ({ stock }: { stock: Stock }) => {
         size="sm"
         className="cursor-pointer font-normal text-sm"
         onClick={async () =>
-          await addStockToWatchlist({ ticker: stock.ticker })
+          await addStockToWatchlist({
+            ticker: stock.ticker,
+            display_name: stock.display_name,
+          })
         }
       >
         {isPendingAddStockToWatchlist && (
@@ -80,7 +83,7 @@ const StockItem = ({ stock }: { stock: Stock }) => {
 export default function StockSearchModal({ children }: StockSearchModalProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const debouncedQuery = useDebounce(query, 300);
+  const debouncedQuery = useDebounce(query.trim(), 500);
   const { data: stockList, isLoading } = useGetStocksList({
     query: debouncedQuery,
   });
@@ -154,7 +157,7 @@ export default function StockSearchModal({ children }: StockSearchModalProps) {
               ))}
             </div>
           ) : (
-            query &&
+            debouncedQuery.length >= 2 &&
             !isLoading &&
             stockList &&
             filteredStockList.length === 0 && (

@@ -14,13 +14,12 @@ import asyncio
 from datetime import datetime
 from typing import Callable, List, Optional
 
-from a2a.types import AgentCard
 from agno.agent import Agent
 from agno.db.in_memory import InMemoryDb
 from loguru import logger
 
 import histock.utils.model as model_utils_mod
-from histock.core.agent.connect import RemoteConnections
+from histock.core.agent.runtime import LocalAgentRegistry, LocalAgentSpec
 from histock.core.task.models import Task, TaskStatus
 from histock.core.types import UserInput
 from histock.utils import generate_uuid
@@ -83,9 +82,9 @@ class ExecutionPlanner:
 
     def __init__(
         self,
-        agent_connections: RemoteConnections,
+        agent_registry: LocalAgentRegistry,
     ):
-        self.agent_connections = agent_connections
+        self.agent_registry = agent_registry
         # Lazy initialize agent to avoid startup failures when API keys are missing
         self.agent = None
 
@@ -205,12 +204,6 @@ class ExecutionPlanner:
                 "Sorry, the planner failed to initialize. Please check your model settings."
             )
 
-        # Be robust if model attributes are unavailable
-        try:
-            model = agent.model
-            model_description = f"{model.id} (via {model.provider})"
-        except Exception:
-            model_description = "unknown model/provider"
         try:
             run_response = agent.run(
                 PlannerInput(
@@ -269,8 +262,8 @@ class ExecutionPlanner:
             logger.info(f"Planner needs user guidance: {guidance_message}")
             return [], guidance_message  # Return empty task list with guidance
 
-        planable_cards = self.agent_connections.get_planable_agent_cards()
-        planable_agent_names = set(planable_cards.keys())
+        planable_agents = self.agent_registry.planable()
+        planable_agent_names = set(planable_agents.keys())
         invalid_agents = {
             t.agent_name
             for t in plan_raw.tasks
@@ -370,17 +363,13 @@ class ExecutionPlanner:
         Returns:
             str: A description of the agent's capabilities and supported operations.
         """
-        if card := self.agent_connections.get_agent_card(agent_name):
-            if isinstance(card, AgentCard):
-                return agentcard_to_prompt(card)
-            if isinstance(card, dict):
-                return str(card)
-            return agentcard_to_prompt(card)
+        if spec := self.agent_registry.get(agent_name):
+            return agentcard_to_prompt(spec)
 
         return "The requested agent could not be found or is not available."
 
     def tool_get_enabled_agents(self) -> str:
-        map_agent_name_to_card = self.agent_connections.get_planable_agent_cards()
+        map_agent_name_to_card = self.agent_registry.planable()
         parts = []
         for agent_name, card in map_agent_name_to_card.items():
             parts.append(f"<{agent_name}>")
@@ -389,44 +378,14 @@ class ExecutionPlanner:
         return "\n".join(parts)
 
 
-def agentcard_to_prompt(card: AgentCard):
-    """Convert an AgentCard to an LLM-friendly prompt string.
+def agentcard_to_prompt(card: LocalAgentSpec):
+    """Convert a local agent spec to an LLM-friendly prompt string.
 
     Args:
-        card: The AgentCard object or JSON structure describing an agent.
+        card: Local agent specification describing an agent.
 
     Returns:
         A formatted string suitable for inclusion in the planner's instructions.
     """
 
-    # Start with basic agent information
-    prompt = f"# Agent: {card.name}\n\n"
-
-    # Add description
-    prompt += f"**Description:** {card.description}\n\n"
-
-    # Add skills section
-    if card.skills:
-        prompt += "## Available Skills\n\n"
-
-        for i, skill in enumerate(card.skills, 1):
-            prompt += f"### {i}. {skill.name} (`{skill.id}`)\n\n"
-            prompt += f"**Description:** {skill.description}\n\n"
-
-            # Add examples if available
-            if skill.examples:
-                prompt += "**Examples:**\n"
-                for example in skill.examples:
-                    prompt += f"- {example}\n"
-                prompt += "\n"
-
-            # Add tags if available
-            if skill.tags:
-                tags_str = ", ".join([f"`{tag}`" for tag in skill.tags])
-                prompt += f"**Tags:** {tags_str}\n\n"
-
-            # Add separator between skills (except for the last one)
-            if i < len(card.skills):
-                prompt += "---\n\n"
-
-    return prompt.strip()
+    return card.to_prompt()

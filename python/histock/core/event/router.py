@@ -1,170 +1,190 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import List, Optional
+from typing import Any
 
-from a2a.types import TaskState, TaskStatusUpdateEvent
-from a2a.utils import get_message_text
-from loguru import logger
+from pydantic import BaseModel
 
 from histock.core.agent.responses import EventPredicates
 from histock.core.event.factory import ResponseFactory
-from histock.core.task.models import Task
 from histock.core.types import (
+    AgentStreamEvent,
     BaseResponse,
     CommonResponseEvent,
+    NotifyResponseEvent,
+    StreamResponseEvent,
+    TaskStatusEvent,
 )
 
 
 class SideEffectKind(Enum):
-    """Kinds of side-effects that routing logic can request.
-
-    Side effects are actions that the orchestrator should take in response to
-    routed events (for example, failing a task when the agent reports an
-    unrecoverable error).
-    """
+    """Kinds of side-effects requested by local event routing."""
 
     FAIL_TASK = "fail_task"
 
 
 @dataclass
 class SideEffect:
-    """Represents a side-effect produced by event routing.
-
-    Attributes:
-        kind: The kind of side effect to apply (see SideEffectKind).
-        reason: Optional human-readable reason for the side-effect.
-    """
+    """Action that the orchestrator should apply after routing an event."""
 
     kind: SideEffectKind
-    reason: Optional[str] = None
+    reason: str | None = None
 
 
 @dataclass
 class RouteResult:
-    """Result of routing a single incoming event.
+    """Result of routing one local agent event into frontend responses."""
 
-    Contains zero or more `BaseResponse` objects to emit to the orchestrator,
-    a `done` flag that signals task-level completion (stop processing), and an
-    optional list of `SideEffect` objects describing actions the orchestrator
-    should apply (for example, failing a task).
-    """
-
-    responses: List[BaseResponse]
+    responses: list[BaseResponse]
     done: bool = False
-    side_effects: List[SideEffect] = None
-
-    def __post_init__(self):
-        if self.side_effects is None:
-            self.side_effects = []
+    side_effects: list[SideEffect] = field(default_factory=list)
 
 
-async def handle_status_update(
+class AgentEventRouteContext(BaseModel):
+    """Typed context required to map a local agent event to UI responses."""
+
+    conversation_id: str
+    thread_id: str
+    task_id: str
+    agent_name: str
+    reasoning_item_id: str | None = None
+    tool_calls_as_reasoning: bool = False
+
+
+def route_agent_stream_event(
     response_factory: ResponseFactory,
-    task: Task,
-    thread_id: str,
-    event: TaskStatusUpdateEvent,
+    context: AgentEventRouteContext,
+    event: AgentStreamEvent,
 ) -> RouteResult:
-    responses: List[BaseResponse] = []
-    state = event.status.state
-    logger.info(f"Task {task.task_id} status update: {state}")
+    """Convert a typed local-agent event into frontend response envelopes."""
 
-    # No messaging for submitted/completed states by default
-    if state in {TaskState.submitted, TaskState.completed}:
-        return RouteResult(responses)
+    response_event = event.event
+    if response_event == TaskStatusEvent.TASK_COMPLETED:
+        return RouteResult([], done=True)
 
-    if state == TaskState.failed:
-        # Produce a task_failed response and request the task be marked failed
-        err_msg = get_message_text(event.status.message)
-        responses.append(
-            response_factory.task_failed(
-                conversation_id=task.conversation_id,
-                thread_id=thread_id,
-                task_id=task.task_id,
-                content=err_msg,
-                agent_name=task.agent_name,
-            )
-        )
+    if response_event == TaskStatusEvent.TASK_FAILED:
+        message = event.content or "Agent task failed"
         return RouteResult(
-            responses=responses,
+            responses=[
+                response_factory.task_failed(
+                    conversation_id=context.conversation_id,
+                    thread_id=context.thread_id,
+                    task_id=context.task_id,
+                    content=message,
+                    agent_name=context.agent_name,
+                )
+            ],
             done=True,
-            side_effects=[SideEffect(kind=SideEffectKind.FAIL_TASK, reason=err_msg)],
+            side_effects=[SideEffect(kind=SideEffectKind.FAIL_TASK, reason=message)],
         )
 
-    if not event.metadata:
-        return RouteResult(responses)
+    if EventPredicates.is_tool_call(response_event):
+        if context.tool_calls_as_reasoning:
+            return _route_tool_call_as_reasoning(response_factory, context, event)
 
-    response_event = event.metadata.get("response_event")
-
-    # Tool call events
-    if state == TaskState.working and EventPredicates.is_tool_call(response_event):
-        tool_call_id = event.metadata.get("tool_call_id", "unknown_tool_call_id")
-        tool_name = event.metadata.get("tool_name", "unknown_tool_name")
-
-        tool_result = None
-        if "tool_result" in event.metadata and event.metadata["tool_result"]:
-            tool_result = event.metadata.get("tool_result")
-        responses.append(
-            response_factory.tool_call(
-                conversation_id=task.conversation_id,
-                thread_id=thread_id,
-                task_id=task.task_id,
-                event=response_event,
-                tool_call_id=tool_call_id,
-                tool_name=tool_name,
-                tool_result=tool_result,
-                agent_name=task.agent_name,
-            )
+        tool = event.tool
+        return RouteResult(
+            responses=[
+                response_factory.tool_call(
+                    conversation_id=context.conversation_id,
+                    thread_id=context.thread_id,
+                    task_id=context.task_id,
+                    event=response_event,
+                    tool_call_id=tool.tool_call_id if tool else "unknown_tool_call_id",
+                    tool_name=tool.tool_name if tool else "unknown_tool_name",
+                    tool_result=_stringify_tool_result(
+                        None if tool is None else tool.tool_result
+                    ),
+                    agent_name=context.agent_name,
+                )
+            ]
         )
-        return RouteResult(responses)
 
-    # Reasoning messages
-    content = get_message_text(event.status.message, "")
-    if state == TaskState.working and EventPredicates.is_reasoning(response_event):
-        responses.append(
+    if EventPredicates.is_reasoning(response_event):
+        return RouteResult(
+            responses=[
+                response_factory.reasoning(
+                    conversation_id=context.conversation_id,
+                    thread_id=context.thread_id,
+                    task_id=context.task_id,
+                    event=response_event,
+                    content=event.content or "",
+                    agent_name=context.agent_name,
+                    item_id=context.reasoning_item_id or context.task_id,
+                )
+            ]
+        )
+
+    if response_event == CommonResponseEvent.COMPONENT_GENERATOR:
+        component = event.component
+        return RouteResult(
+            responses=[
+                response_factory.component_generator(
+                    conversation_id=context.conversation_id,
+                    thread_id=context.thread_id,
+                    task_id=context.task_id,
+                    content=event.content or "",
+                    component_type=component.component_type if component else "unknown",
+                    component_id=component.component_id if component else None,
+                    agent_name=context.agent_name,
+                )
+            ]
+        )
+
+    if response_event in {StreamResponseEvent.MESSAGE_CHUNK, NotifyResponseEvent.MESSAGE}:
+        return RouteResult(
+            responses=[
+                response_factory.message_response_general(
+                    event=response_event,
+                    conversation_id=context.conversation_id,
+                    thread_id=context.thread_id,
+                    task_id=context.task_id,
+                    content=event.content or "",
+                    agent_name=context.agent_name,
+                )
+            ]
+        )
+
+    return RouteResult([])
+
+
+def _route_tool_call_as_reasoning(
+    response_factory: ResponseFactory,
+    context: AgentEventRouteContext,
+    event: AgentStreamEvent,
+) -> RouteResult:
+    tool = event.tool
+    tool_call_id = tool.tool_call_id if tool else "unknown_tool_call_id"
+    tool_name = tool.tool_name if tool else "unknown_tool_name"
+    tool_item_id = context.reasoning_item_id or f"reasoning-{tool_call_id}"
+    is_completed = event.event == StreamResponseEvent.TOOL_CALL_COMPLETED
+    return RouteResult(
+        responses=[
             response_factory.reasoning(
-                conversation_id=task.conversation_id,
-                thread_id=thread_id,
-                task_id=task.task_id,
-                event=response_event,
-                content=content,
-                agent_name=task.agent_name,
-                item_id=task.task_id,  # Use task_id as item_id for stable updates
+                conversation_id=context.conversation_id,
+                thread_id=context.thread_id,
+                task_id=context.task_id,
+                event=(
+                    StreamResponseEvent.REASONING_COMPLETED
+                    if is_completed
+                    else StreamResponseEvent.REASONING_STARTED
+                ),
+                content=(
+                    f"Tool {tool_name} completed."
+                    if is_completed
+                    else f"Calling tool: {tool_name}..."
+                ),
+                agent_name=context.agent_name,
+                item_id=tool_item_id,
             )
-        )
-        return RouteResult(responses)
+        ]
+    )
 
-    # component generator
-    if (
-        state == TaskState.working
-        and response_event == CommonResponseEvent.COMPONENT_GENERATOR
-    ):
-        component_type = event.metadata.get("component_type", "unknown")
-        component_id = event.metadata.get("component_id")
-        responses.append(
-            response_factory.component_generator(
-                conversation_id=task.conversation_id,
-                thread_id=thread_id,
-                task_id=task.task_id,
-                content=content,
-                component_type=component_type,
-                component_id=component_id,
-                agent_name=task.agent_name,
-            )
-        )
-        return RouteResult(responses)
 
-    # general messages
-    if state == TaskState.working and EventPredicates.is_message(response_event):
-        responses.append(
-            response_factory.message_response_general(
-                event=response_event,
-                conversation_id=task.conversation_id,
-                thread_id=thread_id,
-                task_id=task.task_id,
-                content=content,
-                agent_name=task.agent_name,
-            )
-        )
-        return RouteResult(responses)
-
-    return RouteResult(responses)
+def _stringify_tool_result(result: Any) -> str | None:
+    if result is None:
+        return None
+    if isinstance(result, str):
+        return result
+    if isinstance(result, BaseModel):
+        return result.model_dump_json(exclude_none=True)
+    return str(result)

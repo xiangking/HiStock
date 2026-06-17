@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 from typing import AsyncGenerator, Dict, Optional
 
 from loguru import logger
@@ -6,6 +7,10 @@ from loguru import logger
 from histock.core.constants import ORIGINAL_USER_INPUT, PLANNING_TASK
 from histock.core.conversation import ConversationService, ConversationStatus
 from histock.core.event import EventResponseService
+from histock.core.event.router import (
+    AgentEventRouteContext,
+    route_agent_stream_event,
+)
 from histock.core.plan import PlanService
 from histock.core.plan.models import ExecutionPlan
 from histock.core.super_agent import (
@@ -15,12 +20,9 @@ from histock.core.super_agent import (
 )
 from histock.core.task import TaskExecutor
 from histock.core.types import (
+    AgentStreamEvent,
     BaseResponse,
-    CommonResponseEvent,
-    NotifyResponseEvent,
     StreamResponseEvent,
-    SystemResponseEvent,
-    TaskStatusEvent,
     UserInput,
 )
 from histock.utils.uuid import generate_task_id, generate_thread_id, generate_uuid
@@ -309,10 +311,7 @@ class AgentOrchestrator:
             user_query=user_input.query,
         )
         yield await self.event_service.emit(response)
-        # 1) Super Agent triage phase (pre-planning)
-        # Determine if we should run triage: either targeting Super Agent itself or a Master Agent
         target_agent = user_input.target_agent_name or ""
-        is_super_agent_target = target_agent == self.super_agent_service.name
 
         # 1) Super Agent / Master Agent Triage
         # If target_agent is specified and is a Master Persona, route directly
@@ -346,71 +345,34 @@ class AgentOrchestrator:
 
             # Stream from the agent
             ma_task_id = generate_task_id()
+            route_context = AgentEventRouteContext(
+                conversation_id=conversation_id,
+                thread_id=thread_id,
+                task_id=ma_task_id,
+                agent_name=master_agent.persona.name,
+                tool_calls_as_reasoning=True,
+            )
             async for stream_resp in master_agent.stream(
                 user_input.query,
                 conversation_id,
                 ma_task_id,
                 dependencies=user_input.meta.dict(),
             ):
-                # Map BaseAgent StreamResponse to Orchestrator Event
-                if stream_resp.event == StreamResponseEvent.MESSAGE_CHUNK:
-                     yield await self.event_service.emit(
-                         self.event_service.factory.message_response_general(
-                             StreamResponseEvent.MESSAGE_CHUNK,
-                             conversation_id,
-                             thread_id,
-                             task_id=ma_task_id,
-                             content=stream_resp.content,
-                             agent_name=master_agent.persona.name, # Use persona name for display
-                         )
-                     )
-                elif stream_resp.event == StreamResponseEvent.TOOL_CALL_STARTED:
-                    # Show tool usage as a "Thinking" / "Reasoning" step
-                    tool_name = stream_resp.metadata.get("tool_name", "Unknown Tool") if stream_resp.metadata else "Unknown Tool"
-                    tool_call_id = stream_resp.metadata.get("tool_call_id", "unknown") if stream_resp.metadata else "unknown"
-                    
-                    # Deterministically generate item_id from tool_call_id using hash
-                    # This ensures STARTED and COMPLETED events have the SAME item_id
-                    import hashlib
-                    tool_item_id = f"reasoning-{hashlib.md5(tool_call_id.encode()).hexdigest()[:16]}"
-                    
-                    yield await self.event_service.emit(
-                        self.event_service.factory.reasoning(
-                            conversation_id,
-                            thread_id,
-                            task_id=ma_task_id,
-                            event=StreamResponseEvent.REASONING_STARTED,
-                            content=f"Calling tool: {tool_name}...",
-                            agent_name=master_agent.persona.name,
-                            item_id=tool_item_id,
-                        )
-                    )
-                elif stream_resp.event == StreamResponseEvent.TOOL_CALL_COMPLETED:
-                    tool_name = stream_resp.metadata.get("tool_name", "Unknown Tool") if stream_resp.metadata else "Unknown Tool"
-                    tool_call_id = stream_resp.metadata.get("tool_call_id", "unknown") if stream_resp.metadata else "unknown"
-                    
-                    # Same deterministic hash to match STARTED event
-                    import hashlib
-                    tool_item_id = f"reasoning-{hashlib.md5(tool_call_id.encode()).hexdigest()[:16]}"
-                    
-                    tool_result = stream_resp.metadata.get("tool_result", "") if stream_resp.metadata else ""
-                    # Truncate result for display if too long
-                    display_result = tool_result[:500] + "..." if len(tool_result) > 500 else tool_result
-
-                    yield await self.event_service.emit(
-                        self.event_service.factory.reasoning(
-                            conversation_id,
-                            thread_id,
-                            task_id=ma_task_id,
-                            event=StreamResponseEvent.REASONING_COMPLETED,
-                            content=f"Tool {tool_name} completed.",
-                            agent_name=master_agent.persona.name,
-                            item_id=tool_item_id,
-                        )
-                    )
-                    
-                elif stream_resp.event == TaskStatusEvent.TASK_COMPLETED:
-                    pass
+                route_result = route_agent_stream_event(
+                    self.event_service.factory,
+                    route_context.model_copy(
+                        update={
+                            "reasoning_item_id": self._tool_reasoning_item_id(
+                                stream_resp
+                            )
+                        }
+                    ),
+                    stream_resp,
+                )
+                for response in route_result.responses:
+                    yield await self.event_service.emit(response)
+                if route_result.done:
+                    break
             
             # Master Agent flow is terminal (it answers directly)
             return
@@ -541,6 +503,13 @@ class AgentOrchestrator:
             planning_task, thread_id, user_input, context_aware_callback
         ):
             yield response
+
+    @staticmethod
+    def _tool_reasoning_item_id(event: AgentStreamEvent) -> str | None:
+        if not event.tool:
+            return None
+        digest = hashlib.md5(event.tool.tool_call_id.encode()).hexdigest()[:16]
+        return f"reasoning-{digest}"
 
     def _create_context_aware_callback(self, conversation_id: str):
         """Return an async callback that tags UserInputRequest objects with the

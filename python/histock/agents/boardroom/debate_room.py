@@ -6,7 +6,6 @@
 
 import asyncio
 from loguru import logger
-import re
 from datetime import datetime
 from typing import AsyncGenerator, Callable, Dict, List, Optional, Any
 
@@ -119,47 +118,9 @@ class DebateRoom:
         try:
             # 1. 获取股票数据
             stock_data_text = await self._fetch_stock_data(stock_code)
-            
-            # 1.5. 因子分析 (如果选择了因子)
-            factor_analysis_text = None
-            if factors:
-                try:
-                    from histock.agents.quantitative_agent.tools import evaluate_multiple_factors
-                    import asyncio
-                    import functools
-
-                    logger.info(f"Running direct factor analysis for {stock_code} with factors: {factors}")
-                    
-                    # Run tool in executor to avoid blocking event loop
-                    loop = asyncio.get_running_loop()
-                    results = await loop.run_in_executor(
-                        None, 
-                        functools.partial(evaluate_multiple_factors, stock_code, factors)
-                    )
-                    
-                    # Format results to Markdown
-                    factor_analysis_text = f"## 量化因子分析报告 ({stock_code})\n\n"
-                    factor_analysis_text += f"**通过率**: {results.get('pass_rate', '0%')} ({results.get('triggered_count', 0)}/{results.get('total_factors', 0)})\n\n"
-                    factor_analysis_text += "| 因子名称 | 触发状态 | 当前值 | 说明 |\n"
-                    factor_analysis_text += "| :--- | :---: | :--- | :--- |\n"
-                    
-                    for item in results.get("factors", []):
-                        status = "✅ 是" if item.get("is_triggered") else "❌ 否"
-                        val = str(item.get("value", "N/A"))
-                        # Truncate value if too long
-                        if len(val) > 20: val = val[:20] + "..."
-                        desc = item.get("description", "")
-                        # 翻译因子名称（如果需要，或者保持原样，因为 system factors 可能是英文 ID 或者是中文 Name，Name 一般是中文）
-                        # 假设 item.get('factor') 返回的是 name。tools.evaluate_factor 返回的是 name。
-                        # tools.py 里 name = system_factor.name，而 SYSTEM_FACTORS 定义里 name 通常是中文吗？
-                        # 检查一下 SYSTEM_FACTORS 的定义比较稳妥，但在 tools.py 里没有显式定义。
-                        # 不过从之前用户的截图或上下文看，Factor Name 是中文的（如"低PE", "高ROE"）。
-                        factor_analysis_text += f"| {item.get('factor')} | {status} | {val} | {desc} |\n"
-                    
-                    logger.info("Factor analysis completed successfully via direct tool call")
-                except Exception as e:
-                    logger.error(f"Factor analysis failed: {e}")
-                    factor_analysis_text = f"[因子分析生成失败: {e}]"
+            factor_analysis_text = await self._build_factor_analysis_text(
+                stock_code, factors
+            )
 
             # 2. 创建智能体实例
             self.agents = self.factory.create_agents(master_ids, stock_data_text)
@@ -283,6 +244,9 @@ class DebateRoom:
         try:
             # 1. 获取股票数据
             stock_data_text = await self._fetch_stock_data(stock_code)
+            factor_analysis_text = await self._build_factor_analysis_text(
+                stock_code, factors
+            )
             
             # 2. 创建智能体实例
             self.agents = self.factory.create_agents(master_ids, stock_data_text)
@@ -298,6 +262,7 @@ class DebateRoom:
                 stock_data=stock_data_text,
                 participants=participant_names,
                 topic=self.topic,
+                factor_analysis=factor_analysis_text,
             )
             
             opening_msg = DebateMessage(
@@ -362,6 +327,55 @@ class DebateRoom:
         finally:
             self.is_running = False
     
+    async def _build_factor_analysis_text(
+        self, stock_code: str, factors: List[str]
+    ) -> Optional[str]:
+        """生成辩论开场可用的量化因子分析文本。"""
+        if not factors:
+            return None
+
+        try:
+            import functools
+
+            from histock.agents.quantitative_agent.tools import (
+                evaluate_multiple_factors,
+            )
+
+            logger.info(
+                f"Running direct factor analysis for {stock_code} with factors: {factors}"
+            )
+
+            loop = asyncio.get_running_loop()
+            results = await loop.run_in_executor(
+                None,
+                functools.partial(evaluate_multiple_factors, stock_code, factors),
+            )
+
+            factor_analysis_text = f"## 量化因子分析报告 ({stock_code})\n\n"
+            factor_analysis_text += (
+                f"**通过率**: {results.get('pass_rate', '0%')} "
+                f"({results.get('triggered_count', 0)}/"
+                f"{results.get('total_factors', 0)})\n\n"
+            )
+            factor_analysis_text += "| 因子名称 | 触发状态 | 当前值 | 说明 |\n"
+            factor_analysis_text += "| :--- | :---: | :--- | :--- |\n"
+
+            for item in results.get("factors", []):
+                status = "✅ 是" if item.get("is_triggered") else "❌ 否"
+                val = str(item.get("value", "N/A"))
+                if len(val) > 20:
+                    val = val[:20] + "..."
+                desc = item.get("description", "")
+                factor_analysis_text += (
+                    f"| {item.get('factor')} | {status} | {val} | {desc} |\n"
+                )
+
+            logger.info("Factor analysis completed successfully via direct tool call")
+            return factor_analysis_text
+        except Exception as e:
+            logger.error(f"Factor analysis failed: {e}")
+            return f"[因子分析生成失败: {e}]"
+
     async def _fetch_stock_data(self, stock_code: str) -> str:
         """获取股票数据
         

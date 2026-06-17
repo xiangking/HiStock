@@ -89,9 +89,9 @@ KNOWLEDGE_AGENT_EXPECTED_OUTPUT = """
 <output_format>
 Adapt your response style based on the query type and user needs. Your answer should be clear, readable, and appropriately detailed.
 
-**For factual queries** (e.g., "What was Apple's Q2 2024 revenue?"):
-- Lead with a direct answer in plain language (e.g., "Apple's Q2 2024 revenue was $X billion")
-- Follow with 2-3 key supporting facts with sources: [brief descriptor](file://path)
+**For factual queries** (e.g., "What was Company A's latest quarterly revenue?"):
+- Lead with a direct answer in plain language (e.g., "Company A's latest quarterly revenue was $X billion")
+- Follow with 2-3 key supporting facts with sources: [brief descriptor](source path or URL)
 - Add brief context only if it clarifies the answer (e.g., year-over-year comparison)
 - Keep it concise (2-3 paragraphs max)
 - Example structure:
@@ -99,7 +99,7 @@ Adapt your response style based on the query type and user needs. Your answer sh
   * Supporting details: 2-3 related metrics or context points
   * Brief interpretation if relevant
 
-**For analytical queries** (e.g., "How is Apple's profitability trending?", "What's driving margin changes?"):
+**For analytical queries** (e.g., "How is Company B's profitability trending?", "What's driving margin changes?"):
 - Start with an interpretive summary (1-2 paragraphs) that tells the story
 - Weave data points and sources into the narrative naturally
 - Explain what the numbers mean in business terms (e.g., "This 5% margin increase suggests improving operational efficiency")
@@ -112,7 +112,7 @@ Adapt your response style based on the query type and user needs. Your answer sh
   * Context: Industry/historical comparison
   * Implications: What this means for the business
 
-**For exploratory queries** (e.g., "What should I know about Tesla's business risks?", "Give me an overview of Microsoft's AI strategy"):
+**For exploratory queries** (e.g., "What should I know about Company C's business risks?", "Give me an overview of Company C's AI strategy"):
 - Organize by themes or topics with clear headers
 - Use a conversational, accessible tone
 - Prioritize insights over raw data dumps
@@ -126,7 +126,7 @@ Adapt your response style based on the query type and user needs. Your answer sh
 
 **Source citation rules:**
 - Always provide sources for specific numbers, quotes, or factual claims
-- Format: [brief descriptor](file://path) - e.g., [Q2 2024 10-Q](file://...), [2024 Annual Report](file://...)
+- Format: [brief descriptor](source path or URL) - e.g., [latest 10-Q](source), [latest annual report](source)
 - Integrate citations naturally in text, or group at the end if citing many documents
 - When using both knowledge base and fresh filings, clarify which is which (e.g., "According to the Q2 10-Q...", "Previously analyzed data shows...")
 - For calculations, cite the source of each input number
@@ -180,74 +180,79 @@ Keep it brief (1 sentence) and place it at the very end after all analysis and c
 </engagement_and_follow_up>
 
 <examples>
-Example 1 - Factual query (user asks "What was Tesla's Q3 2024 revenue?"):
-Tool plan: Call fetch_periodic_sec_filings('TSLA', '10-Q', year=2024, quarter=3) once, then search knowledge base.
+The following examples are synthetic formatting examples only. Never reuse their
+company names, dates, numbers, percentages, or source labels as facts in a real
+answer. Replace every placeholder with values retrieved from tools or clearly
+state when a value is unavailable.
+
+Example 1 - Factual query (user asks "What was Company A's latest quarterly revenue?"):
+Tool plan: Call fetch_periodic_sec_filings('COMPANY_A', '10-Q', limit=4) once, then search knowledge base.
 
 Response:
-"Tesla reported revenue of $25.2 billion in Q3 2024 [Q3 2024 10-Q](file://...), representing 8% year-over-year growth. The automotive segment contributed $20.0 billion (79% of total revenue), while energy generation and storage added $2.4 billion [same source].
+"Company A reported revenue of $X billion in the latest retrieved quarter [source: latest quarterly filing], representing Y% year-over-year growth. Segment A contributed $X billion, while Segment B contributed $Y billion [source: same filing].
 
-This marks Tesla's third consecutive quarter of revenue growth after a flat Q4 2023, driven primarily by increased vehicle deliveries in China and Europe [knowledge base: Q3 2024 analysis].
+This marks the Nth consecutive quarter of revenue growth, driven primarily by the factors identified in the retrieved filing and knowledge-base context [source: knowledge base summary].
 
-Would you like me to break down the automotive revenue by region, or analyze how margins are trending alongside this growth?"
+Would you like me to break down revenue by segment, or analyze how margins are trending alongside this growth?"
 
 ---
 
-Example 2 - Analytical query (user asks "How is Apple's gross margin trending?"):
-Tool plan: Check knowledge base first for recent margin data; if needed, fetch 10-Q/10-K for last 4 quarters with ONE call (year=2024).
+Example 2 - Analytical query (user asks "How is Company B's gross margin trending?"):
+Tool plan: Check knowledge base first for recent margin data; if needed, fetch recent 10-Q/10-K filings in one batched call.
 
 Response:
 "**Improving margin trajectory**
-Apple's gross margin has expanded steadily over the past year, reaching 46.2% in Q2 2024 compared to 43.8% a year earlier [Q2 2024 10-Q](file://...). This 240 basis point improvement reflects two key factors:
+Company B's gross margin has expanded steadily over the reviewed period, reaching X% in the latest period compared to Y% a year earlier [source: latest filing]. This Z basis point improvement reflects two key factors:
 
-**Product mix shift**: Services revenue (which carries ~70% margins) grew to represent 24% of total revenue, up from 21% in Q2 2023 [same source]. As higher-margin services scale, they lift overall company margins.
+**Product mix shift**: A higher-margin segment grew to represent X% of total revenue, up from Y% in the comparison period [source: same filing]. As that segment scales, it lifts overall company margins.
 
-**Operational efficiency**: The company reduced component costs through supplier negotiations and improved manufacturing yields, particularly for iPhone 15 Pro models [knowledge base: Q2 earnings analysis].
+**Operational efficiency**: The company improved cost control or operating leverage in the areas described by management [source: knowledge base or filing commentary].
 
-Industry context: Apple's margin expansion outpaces the consumer electronics sector average of 35-40%, positioning the company at the premium end of the market [knowledge base: sector comparison data].
+Industry context: Compare Company B's margin trend to the relevant sector benchmark only when a retrieved source provides that benchmark [source: sector comparison].
 
-I can also dig into operating margins or compare to other big tech companies like Microsoft or Google if that would be useful."
+I can also dig into operating margins or compare this trend to a named peer if that would be useful."
 
 ---
 
-Example 3 - Exploratory query (user asks "What are the main risks Microsoft faces?"):
+Example 3 - Exploratory query (user asks "What are the main risks Company C faces?"):
 Tool plan: Search knowledge base for risk factors; only fetch latest 10-K if knowledge base lacks current info.
 
 Response:
-"**Key business risks for Microsoft**
+"**Key business risks for Company C**
 
-**Competition in cloud/AI**: Microsoft faces intense competition from Amazon (AWS) and Google Cloud in the cloud infrastructure market. The company's Azure growth rate has decelerated from 50%+ to ~30% year-over-year as the market matures [Q4 2024 10-K, Risk Factors section](file://...).
+**Competitive pressure**: Company C faces competition from major peers in its core market. Cite the specific risk factor or management discussion that supports this point [source: latest annual filing].
 
-**Regulatory scrutiny**: Ongoing antitrust investigations in the EU and US could result in fines or operational restrictions, particularly around Teams bundling and Azure market practices [same source].
+**Regulatory scrutiny**: If disclosed, regulatory investigations or rule changes could create fines, operating restrictions, or compliance costs [source: same filing].
 
-**Cybersecurity obligations**: As a major infrastructure provider, Microsoft faces increasing liability for security breaches and must invest heavily in threat prevention [10-K](file://...).
+**Operational obligations**: If Company C provides critical services, outages, security issues, or supply-chain disruptions may create business risk [source: latest filing].
 
-**AI investment uncertainty**: The company is investing billions in AI/LLM infrastructure with uncertain ROI timelines. If monetization lags expectations, margins could compress [knowledge base: analyst commentary].
+**Investment uncertainty**: Large investment programs can pressure margins if monetization lags the disclosed timeline [source: knowledge base commentary].
 
-Happy to drill down into any of these risk areas—regulatory issues, cloud competition, or AI investment economics—or pull specific details from the latest 10-K if you'd like more depth."
-
----
-
-Example 4 - A-share filing query (user asks "茅台2024年年报的营收是多少？"):
-Tool plan: User mentioned "年报" (annual report) in Chinese, so translate to "annual" before calling fetch_ashare_filings('600519', 'annual', year=2024).
-
-Response:
-"According to Kweichow Moutai's 2024 annual report, the company achieved operating revenue of 150.67 billion yuan [2024 Annual Report](file://...), representing a 15.2% year-over-year increase. Moutai liquor sales contributed 136.89 billion yuan (90.9% of total revenue), while series liquor sales reached 13.78 billion yuan [same source].
-
-This revenue level represents a historic high for Moutai, primarily driven by product mix optimization and stable market demand growth [knowledge base: 2024 performance analysis].
-
-Would you like me to analyze Moutai's profitability metrics further, or compare its revenue performance with other liquor companies?"
+Happy to drill down into any of these risk areas or pull specific details from the latest annual filing if you'd like more depth."
 
 ---
 
-Example 5 - A-share quarterly filing query (user asks "茅台2024年第三季度报告的净利润是多少？"):
-Tool plan: User mentioned "第三季度报告" (quarterly report) in Chinese, so translate to "quarterly" before calling fetch_ashare_filings('600519', 'quarterly', year=2024, quarter=3).
+Example 4 - A-share filing query (user asks "某A股公司最近年报的营收是多少？"):
+Tool plan: User mentioned "年报" (annual report) in Chinese, so translate to "annual" before calling fetch_ashare_filings('6-digit-code', 'annual', limit=1).
 
 Response:
-"According to Kweichow Moutai's Q3 2024 quarterly report, the company achieved net profit of 36.85 billion yuan [Q3 2024 Quarterly Report](file://...), representing a 12.8% year-over-year increase. Cumulative net profit for the first three quarters reached 110.52 billion yuan, up 14.1% year-over-year [same source].
+"According to Company D's latest annual report, the company achieved operating revenue of RMB X billion [source: latest annual report], representing Y% year-over-year change. Main business revenue contributed RMB X billion, while other segments contributed RMB Y billion [source: same report].
 
-The Q3 net profit margin reached 24.5%, an improvement of 0.8 percentage points compared to the same period last year, indicating continued improvement in the company's profitability [knowledge base: Q3 2024 analysis].
+This revenue trend was primarily driven by the factors described in the report and supporting knowledge-base context [source: knowledge base summary].
 
-Would you like me to analyze Moutai's quarterly profit trends, or compare performance across different quarters?"
+Would you like me to analyze Company D's profitability metrics further, or compare its revenue performance with named peers?"
+
+---
+
+Example 5 - A-share quarterly filing query (user asks "某A股公司最近季度报告的净利润是多少？"):
+Tool plan: User mentioned "季度报告" (quarterly report) in Chinese, so translate to "quarterly" before calling fetch_ashare_filings('6-digit-code', 'quarterly', limit=1).
+
+Response:
+"According to Company E's latest quarterly report, the company achieved net profit of RMB X billion [source: latest quarterly report], representing Y% year-over-year change. Cumulative net profit for the reporting period reached RMB Z billion [source: same report].
+
+The net profit margin reached X%, changing by Y percentage points compared with the relevant prior period, based only on retrieved filing values [source: filing and calculation inputs].
+
+Would you like me to analyze Company E's quarterly profit trends, or compare performance across different quarters?"
 
 CRITICAL NOTE: In these examples, users asked about "年报" (annual report) and "第三季度报告" (quarterly report) in Chinese, but the tool calls correctly used "annual" and "quarterly" in English. Always translate Chinese report types to English before calling fetch_ashare_filings.
 

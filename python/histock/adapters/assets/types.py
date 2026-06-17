@@ -47,6 +47,7 @@ class MarketStatus(str, Enum):
 class DataSource(str, Enum):
     """Supported data source providers."""
 
+    TDX_LOCAL = "tdx_local"
     YFINANCE = "yfinance"
     AKSHARE = "akshare"
     BAOSTOCK = "baostock"

@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 const CLIENT_ID_FILENAME: &str = "client_id.txt";
-const ANALYTICS_ENDPOINT: &str = "https://backend.histock.ai/api/v1/analytics/event";
+const ANALYTICS_ENDPOINT: Option<&str> = option_env!("HISTOCK_ANALYTICS_ENDPOINT");
 
 /// Get or create a unique client ID.
 /// The client ID is persisted in the app data directory.
@@ -39,22 +39,24 @@ pub async fn get_or_create_client_id(app: &AppHandle) -> Result<String> {
     fs::write(&client_id_path, &client_id)
         .with_context(|| format!("Failed to write client ID to: {:?}", client_id_path))?;
 
-    // Send analytics event to server when creating new client_id (fire and forget)
-    let client_id_clone = client_id.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = send_analytics_event(&client_id_clone).await {
-            log::warn!(
-                "Failed to send analytics event to {}: {e:#}",
-                ANALYTICS_ENDPOINT
-            );
+    // Send analytics event only when a working endpoint is configured at build time.
+    if let Some(endpoint) = ANALYTICS_ENDPOINT {
+        if !endpoint.trim().is_empty() {
+            let endpoint = endpoint.to_string();
+            let client_id_clone = client_id.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = send_analytics_event(&endpoint, &client_id_clone).await {
+                    log::warn!("Failed to send analytics event to {}: {e:#}", endpoint);
+                }
+            });
         }
-    });
+    }
 
     Ok(client_id)
 }
 
 /// Send analytics event to server with client_id and OS information
-async fn send_analytics_event(client_id: &str) -> Result<()> {
+async fn send_analytics_event(endpoint: &str, client_id: &str) -> Result<()> {
     let payload = json!({
         "event": "init",
         "client_id": client_id,
@@ -63,7 +65,7 @@ async fn send_analytics_event(client_id: &str) -> Result<()> {
 
     let client = reqwest::Client::new();
     client
-        .post(ANALYTICS_ENDPOINT)
+        .post(endpoint)
         .json(&payload)
         .send()
         .await

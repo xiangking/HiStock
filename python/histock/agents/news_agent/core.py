@@ -9,7 +9,7 @@ from loguru import logger
 from histock.adapters.models import create_model_for_agent
 from histock.config.manager import get_config_manager
 from histock.core.agent.responses import streaming
-from histock.core.types import BaseAgent, StreamResponse
+from histock.core.types import AgentDependencies, AgentStreamEvent, BaseAgent
 
 from .prompts import NEWS_AGENT_INSTRUCTIONS
 from .tools import get_breaking_news, get_financial_news, web_search
@@ -47,13 +47,68 @@ class NewsAgent(BaseAgent):
         current_date_str = now.strftime("%Y-%m-%d %A %H:%M:%S")
         return f"\n\nCurrent Date and Time (Beijing): {current_date_str}\n"
 
+    def _get_history_messages(
+        self, dependencies: AgentDependencies | dict[str, Any] | None
+    ) -> list:
+        """Extract optional conversation history from dependencies."""
+        agent_dependencies = AgentDependencies.from_mapping(dependencies)
+        history_messages = agent_dependencies.history_messages
+        if history_messages:
+            logger.info(
+                f"Injecting {len(history_messages)} history messages into NewsAgent context"
+            )
+            for i, msg in enumerate(history_messages[-2:]):
+                logger.debug(f"History context [{i}]: {msg}")
+        return history_messages
+
+    def _create_executor_agent(
+        self,
+        dynamic_instructions: str,
+        dependencies: AgentDependencies | dict[str, Any] | None,
+    ):
+        """Create the per-run news executor, honoring optional model overrides."""
+        agent_dependencies = AgentDependencies.from_mapping(dependencies)
+        executor_agent = Agent(
+            model=self.knowledge_news_agent.model,
+            tools=self.knowledge_news_agent.tools,
+            instructions=dynamic_instructions,
+            add_history_to_context=True,
+        )
+
+        if agent_dependencies.llm_config:
+            try:
+                model_config = agent_dependencies.llm_config
+                logger.info(f"Using dynamic model config from dependencies: {model_config}")
+
+                from histock.adapters.models.factory import create_model
+
+                dynamic_model = create_model(
+                    provider=model_config.get("provider"),
+                    model_id=model_config.get("model_id"),
+                    parameters=model_config.get("parameters", {}),
+                )
+
+                executor_agent = Agent(
+                    model=dynamic_model,
+                    tools=self.knowledge_news_agent.tools,
+                    instructions=dynamic_instructions,
+                    add_history_to_context=True,
+                )
+            except Exception as e:
+                logger.error(
+                    "Failed to create dynamic agent from config, "
+                    f"falling back to default ephemeral agent: {e}"
+                )
+
+        return executor_agent
+
     async def stream(
         self,
         query: str,
         conversation_id: str,
         task_id: str,
         dependencies: Optional[Dict] = None,
-    ) -> AsyncGenerator[StreamResponse, None]:
+    ) -> AsyncGenerator[AgentStreamEvent, None]:
         """Stream news responses."""
         logger.info(
             f"Processing news query: {query[:100]}{'...' if len(query) > 100 else ''}"
@@ -62,52 +117,9 @@ class NewsAgent(BaseAgent):
         # Inject current date into instructions
         date_context = self._get_date_context()
         dynamic_instructions = NEWS_AGENT_INSTRUCTIONS + date_context
-        
-        # Prepare history if provided
-        history_messages = []
-        if dependencies and "history_messages" in dependencies:
-            history_messages = dependencies["history_messages"]
-            if history_messages:
-                logger.info(f"Injecting {len(history_messages)} history messages into NewsAgent context")
-                for i, msg in enumerate(history_messages[-2:]):  # Log last 2 messages for debug
-                    logger.debug(f"History context [{i}]: {msg}")
 
-        # Determine which agent executor to use (static default or dynamic user-specific)
-        # Create an ephemeral agent with the dynamic instructions to avoid side-effects
-        executor_agent = Agent(
-            model=self.knowledge_news_agent.model,
-            tools=self.knowledge_news_agent.tools,
-            instructions=dynamic_instructions,
-            # history=history_messages, # Removed: Agent init does not accept history
-            add_history_to_context=True,
-        )
-
-        # Check for model configuration override in dependencies
-        if dependencies and dependencies.get("model_config"):
-            try:
-                model_config = dependencies.get("model_config")
-                logger.info(f"Using dynamic model config from dependencies: {model_config}")
-                
-                # Create a dynamic model instance based on user config
-                from histock.adapters.models.factory import create_model
-                
-                # Create a dynamic model instance based on user config
-                dynamic_model = create_model(
-                    provider=model_config.get("provider"),
-                    model_id=model_config.get("model_id"),
-                    parameters=model_config.get("parameters", {})
-                )
-                
-                # Create an ephemeral agent with the new model AND dynamic instructions
-                executor_agent = Agent(
-                    model=dynamic_model,
-                    tools=self.knowledge_news_agent.tools, # Reuse tools
-                    instructions=dynamic_instructions, # Use date-aware instructions
-                    # history=history_messages, # Removed: Agent init does not accept history
-                    add_history_to_context=True,
-                )
-            except Exception as e:
-                logger.error(f"Failed to create dynamic agent from config, falling back to default ephemeral agent: {e}")
+        history_messages = self._get_history_messages(dependencies)
+        executor_agent = self._create_executor_agent(dynamic_instructions, dependencies)
 
         try:
             response_stream = executor_agent.arun(
@@ -115,7 +127,7 @@ class NewsAgent(BaseAgent):
                 stream=True,
                 stream_intermediate_steps=True,
                 session_id=conversation_id,
-                history=history_messages, # Added: Pass history to arun
+                history=history_messages,
             )
             async for event in response_stream:
                 if event.event == "RunContent":
@@ -150,15 +162,12 @@ class NewsAgent(BaseAgent):
             date_context = self._get_date_context()
             dynamic_instructions = NEWS_AGENT_INSTRUCTIONS + date_context
 
-            # Create an ephemeral agent with the dynamic instructions
-            executor_agent = Agent(
-                model=self.knowledge_news_agent.model,
-                tools=self.knowledge_news_agent.tools,
-                instructions=dynamic_instructions,
-            )
+            dependencies = kwargs.get("dependencies")
+            history_messages = self._get_history_messages(dependencies)
+            executor_agent = self._create_executor_agent(dynamic_instructions, dependencies)
 
             # Get the complete response from the executor agent
-            response = await executor_agent.arun(query)
+            response = await executor_agent.arun(query, history=history_messages)
 
             logger.info("News agent query completed successfully")
             logger.debug(f"Response length: {len(str(response.content))} characters")

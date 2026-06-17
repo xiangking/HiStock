@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HiStock-ai/histock/blob/main/LICENSE">
+  <a href="https://github.com/xiangking/HiStock/blob/main/LICENSE">
     <img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License">
   </a>
   <a href="https://python.org">
@@ -108,20 +108,21 @@
 ### 环境要求
 - Python 3.12+
 - [uv](https://astral.sh/uv) (推荐的包管理器)
-- Node.js 18+ (前端开发可选)
+- [Bun](https://bun.sh/)
+- Rust/Cargo (Tauri 桌面构建需要)
 
 ### 安装
 
 ```bash
 # 克隆仓库
-git clone https://github.com/HiStock-ai/histock.git
+git clone https://github.com/xiangking/HiStock.git
 cd histock
 
 # 安装 Python 依赖
 uv sync --group dev
 
-# 安装前端依赖（可选，用于开发）
-cd frontend && npm install && cd ..
+# 安装桌面 UI 依赖
+cd frontend && bun install && cd ..
 ```
 
 ### 启动
@@ -134,7 +135,7 @@ bash start.sh
 .\start.ps1
 ```
 
-在浏览器访问 **http://localhost:1420**
+启动脚本会构建并打开 HiStock 桌面应用。HiStock 不再作为独立网页应用启动。
 
 ### 配置 LLM
 
@@ -162,10 +163,10 @@ histock/
 │       ├── adapters/          # 数据适配器 (AkShare, BaoStock)
 │       ├── config/            # 配置管理
 │       └── utils/             # 工具函数
-├── frontend/                  # 前端 (React)
+├── frontend/                  # 桌面 UI 渲染层 (React, 由 Tauri 打包)
 │   ├── src/app/               # 应用路由与页面
 │   ├── src/components/        # UI 组件库
-│   └── src/lib/               # 前端工具库
+│   └── src/lib/               # UI 工具库
 └── assets/                    # 品牌资源
 ```
 
@@ -174,7 +175,7 @@ histock/
 | 层级 | 技术 |
 |------|------|
 | 后端 | FastAPI, Agno Framework, SQLAlchemy |
-| 前端 | React Router 7, Vite, Tailwind CSS, shadcn/ui, Zustand |
+| 桌面 UI | Tauri WebView, React Router 7, Vite, Tailwind CSS, shadcn/ui, Zustand |
 | 数据 | AkShare, BaoStock, TA-Lib |
 | AI | 多智能体编排, SSE 流式传输 |
 

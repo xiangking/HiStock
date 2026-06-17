@@ -2,12 +2,6 @@
   "general": {
     "title": "通用",
     "description": "管理您的首選項和應用程式設定。",
-    "account": {
-      "title": "帳戶",
-      "signInDesc": "登入以開始使用 HiStock AI 功能。",
-      "signOut": "登出",
-      "signIn": "登入"
-    },
     "language": {
       "title": "語言與區域",
       "description": "選擇您偏好的應用程式語言和區域格式。",
@@ -56,34 +50,12 @@
       "later": "稍後"
     }
   },
-  "auth": {
-    "login": {
-      "title": "登入",
-      "tagline": "首個開源金融智能體平台。",
-      "providers": {
-        "google": "Google",
-        "apple": "Apple"
-      },
-      "actions": {
-        "continueWith": "使用 {{provider}} 繼續"
-      },
-      "errors": {
-        "timeout": {
-          "title": "登入逾時",
-          "description": "請再試一次。"
-        },
-        "failed": {
-          "title": "使用 {{provider}} 登入失敗",
-          "description": "錯誤資訊：{{info}}"
-        }
-      }
-    }
-  },
   "settings": {
     "title": "設定",
     "nav": {
       "models": "模型",
       "general": "通用",
+      "dataSources": "資料來源",
       "memory": "記憶"
     },
     "models": {
@@ -118,6 +90,37 @@
       "loading": "載入中...",
       "noMemories": "暫無記憶",
       "delete": "刪除"
+    },
+    "dataSources": {
+      "title": "資料來源",
+      "description": "管理本地桌面後端使用的免費市場資料來源。啟動項變更會在下次後端啟動時生效。",
+      "noticeTitle": "免費資料來源策略",
+      "noticeDescription": "免費資料來源適合個人研究，但上游網站和免費 API 可能較慢、受限或臨時不可用。HiStock 會透過本地快取和備援路由減少卡頓。",
+      "noApiKey": "無需 API 金鑰",
+      "planned": "計劃中",
+      "startupEnabled": "啟動時啟用",
+      "markets": "市場",
+      "dataTypes": "資料",
+      "limitations": "說明",
+      "defaultState": "使用預設啟動狀態",
+      "customState": "已儲存自訂啟動狀態",
+      "docs": "文件",
+      "sources": {
+        "tdx_local": {
+          "name": "本地通達信",
+          "description": "基於通達信 .day 檔案建構的本地 DuckDB A 股日線資料庫。",
+          "freeTier": "免費且無需金鑰",
+          "dataTypes": {
+            "Daily prices": "日線價格",
+            "Historical prices": "歷史價格",
+            "Local validation": "本地校驗"
+          },
+          "limitations": {
+            "0": "使用收盤後日線資料，不是真正的即時行情來源。",
+            "1": "首次匯入通達信日線包後才會有本地資料。"
+          }
+        }
+      }
     }
   },
   "common": {
@@ -128,7 +131,6 @@
   "nav": {
     "home": "首頁",
     "strategy": "策略",
-    "ranking": "排行榜",
     "market": "市場",
     "setting": "設定"
   },
@@ -221,8 +223,7 @@
       "next": "下一步",
       "confirm": "確認",
       "publish": "發布",
-      "shareToSocial": "分享到社交媒體",
-      "shareToRanking": "分享到排行榜"
+      "shareToSocial": "分享到社交媒體"
     },
     "portfolio": {
       "title": "投資組合價值歷史",
@@ -393,19 +394,6 @@
         "tradingFee": "交易費用",
         "reasoning": "推理"
       }
-    }
-  },
-  "rank": {
-    "title": "收益排行榜",
-    "table": {
-      "rank": "排名",
-      "user": "用戶",
-      "pnl": "盈虧",
-      "strategy": "策略",
-      "exchange": "交易所",
-      "model": "模型",
-      "details": "詳情",
-      "loading": "載入中..."
     }
   },
   "home": {

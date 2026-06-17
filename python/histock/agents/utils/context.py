@@ -1,16 +1,17 @@
-from typing import Any, Dict, Optional
+from typing import Any
 
-from histock.core.constants import LANGUAGE, TIMEZONE
+from histock.core.types import AgentDependencies
 
 
 def build_ctx_from_dep(
-    dep: Optional[Dict[str, Any]],
-) -> Dict[str, str] | None:
-    if not dep:
+    dep: AgentDependencies | dict[str, Any] | None,
+) -> dict[str, str] | None:
+    dependencies = AgentDependencies.from_mapping(dep)
+    if not dep and not dependencies.language and not dependencies.timezone:
         return None
 
     context = {}
-    lang_ctx = _build_lang_ctx_from_dep(dep)
+    lang_ctx = _build_lang_ctx_from_dep(dependencies)
     if lang_ctx:
         context["compose_answer_hint"] = lang_ctx
 
@@ -18,13 +19,14 @@ def build_ctx_from_dep(
 
 
 def _build_lang_ctx_from_dep(
-    dependencies: Optional[Dict[str, Any]],
+    dependencies: AgentDependencies | dict[str, Any] | None,
 ) -> str | None:
-    if not dependencies:
+    dependencies = AgentDependencies.from_mapping(dependencies)
+    if not dependencies.language and not dependencies.timezone:
         return None
 
-    user_lang = dependencies.get(LANGUAGE)
-    user_tz = dependencies.get(TIMEZONE)
+    user_lang = dependencies.language
+    user_tz = dependencies.timezone
 
     parts = []
     parts.append(

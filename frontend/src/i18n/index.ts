@@ -20,11 +20,11 @@ i18n.use(initReactI18next).init({
   resources,
   lng: useSettingsStore.getState().language,
   fallbackLng: DEFAULT_LANGUAGE,
-  debug: import.meta.env.DEV,
+  debug: false,
   interpolation: {
     escapeValue: false,
   },
-  saveMissing: true,
+  saveMissing: false,
   missingKeyHandler: (_lngs, _ns, key) => {
     if (import.meta.env.DEV) {
       console.log("🚀 ~ missing key:", key);

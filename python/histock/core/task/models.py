@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 from histock.utils.uuid import generate_task_id, generate_thread_id
 
@@ -50,7 +50,7 @@ class Task(BaseModel):
     )
     remote_task_ids: List[str] = Field(
         default_factory=list,
-        description="Task identifier determined by the remote agent after submission",
+        description="Legacy external task identifiers retained for data compatibility",
     )
     title: str = Field(
         default="",
@@ -97,8 +97,9 @@ class Task(BaseModel):
         None, description="Error message if task failed"
     )
 
-    class Config:
-        json_encoders = {datetime: lambda v: v.isoformat() if v else None}
+    @field_serializer("created_at", "started_at", "completed_at", "updated_at")
+    def _serialize_datetime(self, value: datetime | None) -> str | None:
+        return value.isoformat() if value else None
 
     def start(self) -> None:
         """Start task execution"""
@@ -119,7 +120,6 @@ class Task(BaseModel):
         self.updated_at = datetime.now()
         self.error_message = error_message
 
-    # TODO: cancel agent remote task
     def cancel(self) -> None:
         """Cancel the task"""
         self.status = TaskStatus.CANCELLED

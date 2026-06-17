@@ -1,4 +1,4 @@
-import { Brain, Cpu, Settings, Users } from "lucide-react";
+import { Cpu, Database, Settings, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { NavLink, Outlet, useLocation } from "react-router";
 import {
@@ -26,6 +26,12 @@ export default function SettingLayout() {
       icon: Settings,
       label: t("settings.nav.general"),
       path: "/setting/general",
+    },
+    {
+      id: "data-sources",
+      icon: Database,
+      label: t("settings.nav.dataSources", "Data Sources"),
+      path: "/setting/data-sources",
     },
 
     {

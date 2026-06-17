@@ -1,9 +1,8 @@
 from abc import ABC, abstractmethod
 from enum import Enum
-from typing import AsyncGenerator, Callable, Dict, List, Literal, Optional, Union
+from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Union
 
-from a2a.types import Task, TaskArtifactUpdateEvent, TaskStatusUpdateEvent
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from histock.utils.uuid import generate_item_id
 
@@ -26,6 +25,8 @@ class UserInputMetadata(BaseModel):
 class UserInput(BaseModel):
     """Unified abstraction for user input containing all necessary parameters"""
 
+    model_config = ConfigDict(extra="forbid", frozen=False)
+
     query: str = Field(..., description="The actual user input text")
     target_agent_name: Optional[str] = Field(
         None, description="Specific agent name to use for processing this input"
@@ -33,12 +34,6 @@ class UserInput(BaseModel):
     meta: UserInputMetadata = Field(
         ..., description="Metadata associated with the user input"
     )
-
-    class Config:
-        """Pydantic configuration"""
-
-        frozen = False
-        extra = "forbid"
 
 
 class SystemResponseEvent(str, Enum):
@@ -84,39 +79,77 @@ class NotifyResponseEvent(str, Enum):
     MESSAGE = "message"
 
 
-class StreamResponse(BaseModel):
-    """Response model for streaming agent responses.
+class AgentDependencies(BaseModel):
+    """Typed dependencies injected into local agents for one run."""
 
-    Used by agents that stream progress, tool calls, reasoning, or
-    component-generation updates. `event` determines how the response
-    should be interpreted.
+    user_profile: dict[str, Any] = Field(default_factory=dict)
+    current_context: dict[str, Any] = Field(default_factory=dict)
+    language: str | None = None
+    timezone: str | None = None
+    llm_config: dict[str, Any] | None = None
+    history_messages: list[Any] = Field(default_factory=list)
+    quantitative_factors: Any = None
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+    @classmethod
+    def from_mapping(cls, value: "AgentDependencies | dict[str, Any] | None"):
+        if isinstance(value, cls):
+            return value
+        if not value:
+            return cls()
+
+        known_fields = set(cls.model_fields)
+        data = {key: val for key, val in value.items() if key in known_fields}
+        if "model_config" in value and "llm_config" not in data:
+            data["llm_config"] = value["model_config"]
+        extra = dict(data.get("extra") or {})
+        extra.update({key: val for key, val in value.items() if key not in known_fields})
+        extra.pop("model_config", None)
+        data["extra"] = extra
+        return cls.model_validate(data)
+
+    def to_agent_dict(self) -> dict[str, Any]:
+        data = self.model_dump(exclude_none=True)
+        extra = data.pop("extra", {})
+        data.update(extra)
+        if self.llm_config is not None:
+            data["model_config"] = self.llm_config
+        return data
+
+
+class AgentToolResult(BaseModel):
+    """Typed local-agent tool lifecycle payload."""
+
+    tool_call_id: str = Field(..., description="Unique ID for the tool call")
+    tool_name: str = Field(..., description="Name of the tool being called")
+    tool_result: Optional[Any] = Field(
+        None,
+        description="The result returned from the tool call, if any.",
+    )
+
+
+class AgentComponentResult(BaseModel):
+    """Typed local-agent component-generation payload."""
+
+    component_type: str = Field(..., description="The component type")
+    component_id: Optional[str] = Field(
+        None,
+        description="Stable component ID for replacement behavior, if any.",
+    )
+
+
+class AgentStreamEvent(BaseModel):
+    """Pydantic boundary event emitted by local agents.
+
+    This is the typed, local-first replacement for protocol-specific remote
+    task events and older loose response envelopes.
     """
 
-    content: Optional[str] = Field(
-        None,
-        description="The content of the stream response, typically a chunk of data or message.",
-    )
-    event: StreamResponseEvent | TaskStatusEvent | CommonResponseEvent = Field(
-        ...,
-        description="The type of stream response, indicating its purpose or content nature.",
-    )
-    metadata: Optional[dict] = Field(
-        None,
-        description="Optional metadata providing additional context about the response",
-    )
-
-
-class NotifyResponse(BaseModel):
-    """Response model for notification agent responses"""
-
-    content: str = Field(
-        ...,
-        description="The content of the notification response",
-    )
-    event: NotifyResponseEvent | TaskStatusEvent | CommonResponseEvent = Field(
-        ...,
-        description="The type of notification response",
-    )
+    event: StreamResponseEvent | NotifyResponseEvent | TaskStatusEvent | CommonResponseEvent
+    content: Optional[str] = None
+    tool: Optional[AgentToolResult] = None
+    component: Optional[AgentComponentResult] = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class ToolCallPayload(BaseModel):
@@ -145,7 +178,7 @@ class ComponentGeneratorResponseDataPayload(BaseResponseDataPayload):
     `component_type` describes the kind of component produced.
 
     Note: To enable component replacement behavior, pass a `component_id`
-    via the StreamResponse metadata. This will override the auto-generated
+    through `AgentStreamEvent.component`. This will override the auto-generated
     item_id, allowing the frontend to replace components with matching IDs.
     """
 
@@ -467,8 +500,8 @@ class BaseAgent(ABC):
         query: str,
         conversation_id: str,
         task_id: str,
-        dependencies: Optional[Dict] = None,
-    ) -> AsyncGenerator[StreamResponse, None]:
+        dependencies: AgentDependencies | dict[str, Any] | None = None,
+    ) -> AsyncGenerator[AgentStreamEvent, None]:
         """
         Process user queries and return streaming responses (user-initiated)
 
@@ -479,7 +512,8 @@ class BaseAgent(ABC):
             dependencies: Optional dependencies containing language, timezone, and other context
 
         Yields:
-            StreamResponse: Stream response containing content and completion status
+            AgentStreamEvent: Typed local agent event containing content,
+                tool results, component payloads, or completion status.
         """
         raise NotImplementedError
 
@@ -488,8 +522,8 @@ class BaseAgent(ABC):
         query: str,
         conversation_id: str,
         task_id: str,
-        dependencies: Optional[Dict] = None,
-    ) -> AsyncGenerator[NotifyResponse, None]:
+        dependencies: AgentDependencies | dict[str, Any] | None = None,
+    ) -> AsyncGenerator[AgentStreamEvent, None]:
         """
         Send proactive notifications to subscribed users (agent-initiated)
 
@@ -500,14 +534,6 @@ class BaseAgent(ABC):
             dependencies: Optional dependencies containing language, timezone, and other context
 
         Yields:
-            NotifyResponse: Notification content and status
+            AgentStreamEvent: Typed local agent notification event.
         """
         raise NotImplementedError
-
-
-# Message response type for agent communication
-RemoteAgentResponse = tuple[
-    Task, Optional[TaskStatusUpdateEvent | TaskArtifactUpdateEvent]
-]
-
-NotificationCallbackType = Callable[[Task], None]

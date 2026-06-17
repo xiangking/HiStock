@@ -9,6 +9,34 @@ import {
 } from "@/components/histock/menus/stock-menus";
 import type { Stock } from "@/types/stock";
 
+interface StockItemProps {
+  stock: Stock;
+  isActive: boolean;
+}
+
+const StockItem = memo(function StockItem({ stock, isActive }: StockItemProps) {
+  const { data: stockPrice } = useGetStockPrice({ ticker: stock.ticker });
+
+  const transformedStock = useMemo(
+    () => ({
+      symbol: stock.symbol,
+      companyName: stock.display_name,
+      price: stockPrice?.price_formatted ?? "N/A",
+      changePercent: stockPrice?.change_percent,
+    }),
+    [stock, stockPrice],
+  );
+
+  return (
+    <StockMenuListItem
+      stock={transformedStock}
+      to={`/home/stock/${encodeURIComponent(stock.ticker)}`}
+      isActive={isActive}
+      replace={false}
+    />
+  );
+});
+
 function StockList() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
@@ -18,40 +46,18 @@ function StockList() {
     return stockList?.flatMap((group) => group.items) ?? [];
   }, [stockList]);
 
-  // Extract stock symbol (e.g., AAPL) from path like /stock/AAPL
-  const stockTicker = pathname.split("/")[3];
-
-  // define a stock item component
-  const StockItem = ({ stock }: { stock: Stock }) => {
-    const { data: stockPrice } = useGetStockPrice({ ticker: stock.ticker });
-
-    // transform data format to match StockMenuListItem expectation
-    const transformedStock = useMemo(
-      () => ({
-        symbol: stock.symbol,
-        companyName: stock.display_name,
-        price: stockPrice?.price_formatted ?? "N/A",
-        changePercent: stockPrice?.change_percent,
-      }),
-      [stock, stockPrice],
-    );
-
-    return (
-      <StockMenuListItem
-        stock={transformedStock}
-        to={`/home/stock/${stock.ticker}`}
-        isActive={stockTicker === stock.ticker}
-        replace={!!stockTicker}
-      />
-    );
-  };
+  const stockTicker = decodeURIComponent(pathname.split("/")[3] || "");
 
   return (
     <StockMenu className="h-full">
       <StockMenuHeader>{t("home.watchlist")}</StockMenuHeader>
       <div className="scroll-container">
         {stockData?.map((stock) => (
-          <StockItem key={stock.symbol} stock={stock} />
+          <StockItem
+            key={stock.ticker}
+            stock={stock}
+            isActive={stockTicker === stock.ticker}
+          />
         ))}
       </div>
     </StockMenu>

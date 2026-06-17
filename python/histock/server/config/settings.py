@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 
 from histock.config.constants import PROJECT_ROOT
-from histock.utils.env import get_system_env_dir
+from histock.utils.env import get_data_dir
 
 
 def _get_project_root() -> str:
@@ -26,8 +26,8 @@ def _default_db_path() -> str:
     - Linux: `~/.config/histock/histock.db`
     - Windows: `%APPDATA%\\HiStock\\histock.db`
     """
-    system_dir = get_system_env_dir()
-    return f"sqlite:///{os.path.join(str(system_dir), 'histock.db')}"
+    data_dir = get_data_dir()
+    return f"sqlite:///{os.path.join(str(data_dir), 'histock.db')}"
 
 
 class Settings:

@@ -55,7 +55,6 @@ const queryClient = new QueryClient({
 import { AutoUpdateCheck } from "@/components/histock/app/auto-update-check";
 import { BackendHealthCheck } from "@/components/histock/app/backend-health-check";
 import { ApiKeyCheck } from "@/components/histock/app/api-key-check";
-import { TrackerProvider } from "./provider/tracker-provider";
 
 export default function Root() {
   return (
@@ -69,21 +68,19 @@ export default function Root() {
       >
         <BackendHealthCheck>
           <ApiKeyCheck />
-          <TrackerProvider>
-            <SidebarProvider>
-              <div className="fixed flex size-full overflow-hidden">
-                <AppSidebar />
+          <SidebarProvider>
+            <div className="fixed flex size-full overflow-hidden">
+              <AppSidebar />
 
-                <main
-                  className="relative flex flex-1 overflow-hidden"
-                  id="main-content"
-                >
-                  <Outlet />
-                </main>
-                <Toaster />
-              </div>
-            </SidebarProvider>
-          </TrackerProvider>
+              <main
+                className="relative flex flex-1 overflow-hidden"
+                id="main-content"
+              >
+                <Outlet />
+              </main>
+              <Toaster />
+            </div>
+          </SidebarProvider>
           <AutoUpdateCheck />
         </BackendHealthCheck>
       </ThemeProvider>

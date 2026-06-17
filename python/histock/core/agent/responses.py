@@ -3,38 +3,38 @@ from __future__ import annotations
 from typing import Optional
 
 from histock.core.types import (
+    AgentComponentResult,
+    AgentStreamEvent,
+    AgentToolResult,
     CommonResponseEvent,
-    NotifyResponse,
     NotifyResponseEvent,
-    StreamResponse,
     StreamResponseEvent,
     TaskStatusEvent,
-    ToolCallPayload,
 )
 
 
 class _StreamResponseNamespace:
     """Factory methods for streaming responses.
 
-    Provides convenient methods to create StreamResponse instances for
+    Provides convenient methods to create typed AgentStreamEvent instances for
     different types of streaming events like message chunks, tool calls, etc.
     """
 
-    def message_chunk(self, content: str) -> StreamResponse:
+    def message_chunk(self, content: str) -> AgentStreamEvent:
         """Create a message chunk response.
 
         Args:
             content: The message content chunk
 
         Returns:
-            StreamResponse with MESSAGE_CHUNK event
+            AgentStreamEvent with MESSAGE_CHUNK event
         """
-        return StreamResponse(
+        return AgentStreamEvent(
             event=StreamResponseEvent.MESSAGE_CHUNK,
             content=content,
         )
 
-    def tool_call_started(self, tool_call_id: str, tool_name: str) -> StreamResponse:
+    def tool_call_started(self, tool_call_id: str, tool_name: str) -> AgentStreamEvent:
         """Create a tool call started response.
 
         Args:
@@ -42,22 +42,22 @@ class _StreamResponseNamespace:
             tool_name: Name of the tool being called
 
         Returns:
-            StreamResponse with TOOL_CALL_STARTED event
+            AgentStreamEvent with TOOL_CALL_STARTED event
         """
-        return StreamResponse(
+        return AgentStreamEvent(
             event=StreamResponseEvent.TOOL_CALL_STARTED,
-            metadata=ToolCallPayload(
+            tool=AgentToolResult(
                 tool_call_id=tool_call_id,
                 tool_name=tool_name,
-            ).model_dump(),
+            ),
         )
 
     def tool_call_completed(
         self,
-        tool_result: str,
+        tool_result: object,
         tool_call_id: str,
         tool_name: str,
-    ) -> StreamResponse:
+    ) -> AgentStreamEvent:
         """Create a tool call completed response.
 
         Args:
@@ -66,20 +66,20 @@ class _StreamResponseNamespace:
             tool_name: Name of the tool that was called
 
         Returns:
-            StreamResponse with TOOL_CALL_COMPLETED event
+            AgentStreamEvent with TOOL_CALL_COMPLETED event
         """
-        return StreamResponse(
+        return AgentStreamEvent(
             event=StreamResponseEvent.TOOL_CALL_COMPLETED,
-            metadata=ToolCallPayload(
+            tool=AgentToolResult(
                 tool_call_id=tool_call_id,
                 tool_name=tool_name,
                 tool_result=tool_result,
-            ).model_dump(),
+            ),
         )
 
     def component_generator(
         self, content: str, component_type: str, component_id: Optional[str] = None
-    ) -> StreamResponse:
+    ) -> AgentStreamEvent:
         """Create a component generator response.
 
         Args:
@@ -90,47 +90,45 @@ class _StreamResponseNamespace:
                          allowing the frontend to replace components with the same ID.
 
         Returns:
-            StreamResponse with COMPONENT_GENERATOR event.
+            AgentStreamEvent with COMPONENT_GENERATOR event.
 
         Note:
-            This factory returns a `StreamResponse` (not a `NotifyResponse`) so
-            the same component generator payload can be streamed and handled by
-            the existing streaming pipeline. This is intentional.
+            The runtime can still normalize legacy component metadata, but new
+            code should prefer this typed component payload.
         """
-        metadata = {"component_type": component_type}
-        if component_id is not None:
-            metadata["component_id"] = component_id
-
-        return StreamResponse(
+        return AgentStreamEvent(
             event=CommonResponseEvent.COMPONENT_GENERATOR,
             content=content,
-            metadata=metadata,
+            component=AgentComponentResult(
+                component_type=component_type,
+                component_id=component_id,
+            ),
         )
 
-    def done(self, content: Optional[str] = None) -> StreamResponse:
+    def done(self, content: Optional[str] = None) -> AgentStreamEvent:
         """Create a task completed response.
 
         Args:
             content: Optional completion message
 
         Returns:
-            StreamResponse with TASK_COMPLETED event
+            AgentStreamEvent with TASK_COMPLETED event
         """
-        return StreamResponse(
+        return AgentStreamEvent(
             content=content,
             event=TaskStatusEvent.TASK_COMPLETED,
         )
 
-    def failed(self, content: Optional[str] = None) -> StreamResponse:
+    def failed(self, content: Optional[str] = None) -> AgentStreamEvent:
         """Create a task failed response.
 
         Args:
             content: Optional error message
 
         Returns:
-            StreamResponse with TASK_FAILED event
+            AgentStreamEvent with TASK_FAILED event
         """
-        return StreamResponse(
+        return AgentStreamEvent(
             content=content,
             event=TaskStatusEvent.TASK_FAILED,
         )
@@ -142,27 +140,27 @@ streaming = _StreamResponseNamespace()
 class _NotifyResponseNamespace:
     """Factory methods for notify responses.
 
-    Provides convenient methods to create NotifyResponse instances for
+    Provides convenient methods to create AgentStreamEvent instances for
     different types of notification events.
     """
 
-    def message(self, content: str) -> NotifyResponse:
+    def message(self, content: str) -> AgentStreamEvent:
         """Create a notification message response.
 
         Args:
             content: The notification content
 
         Returns:
-            NotifyResponse with MESSAGE event
+            AgentStreamEvent with MESSAGE event
         """
-        return NotifyResponse(
+        return AgentStreamEvent(
             content=content,
             event=NotifyResponseEvent.MESSAGE,
         )
 
     def component_generator(
         self, content: str, component_type: str, component_id: Optional[str] = None
-    ) -> StreamResponse:
+    ) -> AgentStreamEvent:
         """Create a component generator response for notifications.
 
         Args:
@@ -173,42 +171,41 @@ class _NotifyResponseNamespace:
                          allowing the frontend to replace components with the same ID.
 
         Returns:
-            StreamResponse with COMPONENT_GENERATOR event
+            AgentStreamEvent with COMPONENT_GENERATOR event
         """
-        metadata = {"component_type": component_type}
-        if component_id is not None:
-            metadata["component_id"] = component_id
-
-        return StreamResponse(
+        return AgentStreamEvent(
             event=CommonResponseEvent.COMPONENT_GENERATOR,
             content=content,
-            metadata=metadata,
+            component=AgentComponentResult(
+                component_type=component_type,
+                component_id=component_id,
+            ),
         )
 
-    def done(self, content: Optional[str] = None) -> NotifyResponse:
+    def done(self, content: Optional[str] = None) -> AgentStreamEvent:
         """Create a task completed notification response.
 
         Args:
             content: Optional completion message
 
         Returns:
-            NotifyResponse with TASK_COMPLETED event
+            AgentStreamEvent with TASK_COMPLETED event
         """
-        return NotifyResponse(
+        return AgentStreamEvent(
             content=content,
             event=TaskStatusEvent.TASK_COMPLETED,
         )
 
-    def failed(self, content: Optional[str] = None) -> NotifyResponse:
+    def failed(self, content: Optional[str] = None) -> AgentStreamEvent:
         """Create a task failed notification response.
 
         Args:
             content: Optional error message
 
         Returns:
-            NotifyResponse with TASK_FAILED event
+            AgentStreamEvent with TASK_FAILED event
         """
-        return NotifyResponse(
+        return AgentStreamEvent(
             content=content,
             event=TaskStatusEvent.TASK_FAILED,
         )

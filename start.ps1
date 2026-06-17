@@ -1,10 +1,9 @@
-# Simple project launcher with auto-install for bun and uv
-# - Windows: uses PowerShell installation scripts
-# - Supports --no-frontend, --no-backend, -h/--help options
+# Desktop launcher for HiStock.
+# Builds the Tauri desktop app and opens it. The desktop app owns the local
+# Python backend lifecycle.
 
 param(
-    [switch]$NoFrontend,
-    [switch]$NoBackend,
+    [switch]$BuildOnly,
     [Alias("h")]
     [switch]$Help
 )
@@ -13,27 +12,12 @@ $ErrorActionPreference = "Stop"
 
 $SCRIPT_DIR = Split-Path -Parent $MyInvocation.MyCommand.Path
 $FRONTEND_DIR = Join-Path $SCRIPT_DIR "frontend"
-$PY_DIR = $SCRIPT_DIR
+$TARGET_DIR = Join-Path $SCRIPT_DIR ".tauri-target"
 
-$BACKEND_PROCESS = $null
-$FRONTEND_PROCESS = $null
-
-# Color output functions
-function Write-Info($message) {
-    Write-Host "[INFO]  $message" -ForegroundColor Cyan
-}
-
-function Write-Success($message) {
-    Write-Host "[ OK ]  $message" -ForegroundColor Green
-}
-
-function Write-Warn($message) {
-    Write-Host "[WARN]  $message" -ForegroundColor Yellow
-}
-
-function Write-Err($message) {
-    Write-Host "[ERR ]  $message" -ForegroundColor Red
-}
+function Write-Info($message) { Write-Host "[INFO]  $message" -ForegroundColor Cyan }
+function Write-Success($message) { Write-Host "[ OK ]  $message" -ForegroundColor Green }
+function Write-Warn($message) { Write-Host "[WARN]  $message" -ForegroundColor Yellow }
+function Write-Err($message) { Write-Host "[ERR ]  $message" -ForegroundColor Red }
 
 function Test-CommandExists($command) {
     $null -ne (Get-Command $command -ErrorAction SilentlyContinue)
@@ -52,245 +36,120 @@ function Ensure-Tool($toolName) {
     }
 
     Write-Info "Installing $toolName..."
-    
+
     if ($toolName -eq "bun") {
-        # Install bun on Windows using PowerShell script
-        try {
-            Write-Info "Installing bun via PowerShell script..."
-            # Use a new PowerShell process to avoid variable conflicts
-            $installCmd = "irm https://bun.sh/install.ps1 | iex"
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $installCmd
-            
-            # Add to PATH for current session
-            $bunPath = "$env:USERPROFILE\.bun\bin"
-            if (Test-Path $bunPath) {
-                $env:Path = "$bunPath;$env:Path"
-            }
-        } catch {
-            Write-Err "Failed to install bun: $_"
-            Write-Err "Please install manually from https://bun.sh/docs/installation"
-            exit 1
-        }
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://bun.sh/install.ps1 | iex"
+        $bunPath = "$env:USERPROFILE\.bun\bin"
+        if (Test-Path $bunPath) { $env:Path = "$bunPath;$env:Path" }
     } elseif ($toolName -eq "uv") {
-        # Install uv on Windows using PowerShell script
-        try {
-            Write-Info "Installing uv via PowerShell script..."
-            # Use a new PowerShell process to avoid variable conflicts
-            $installCmd = "irm https://astral.sh/uv/install.ps1 | iex"
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -Command $installCmd
-            
-            # Add to PATH for current session - check multiple possible locations
-            $possiblePaths = @(
-                "$env:USERPROFILE\.cargo\bin",
-                "$env:USERPROFILE\.local\bin",
-                "$env:LOCALAPPDATA\Programs\uv"
-            )
-            foreach ($uvPath in $possiblePaths) {
-                if (Test-Path $uvPath) {
-                    $env:Path = "$uvPath;$env:Path"
-                    break
-                }
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex"
+        $possiblePaths = @(
+            "$env:USERPROFILE\.cargo\bin",
+            "$env:USERPROFILE\.local\bin",
+            "$env:LOCALAPPDATA\Programs\uv"
+        )
+        foreach ($uvPath in $possiblePaths) {
+            if (Test-Path $uvPath) {
+                $env:Path = "$uvPath;$env:Path"
+                break
             }
-        } catch {
-            Write-Err "Failed to install uv: $_"
-            Write-Err "Please install manually from https://docs.astral.sh/uv/getting-started/installation/"
-            exit 1
         }
     } else {
-        Write-Warn "Unknown tool: $toolName"
+        Write-Err "$toolName is required. Please install it and retry."
         exit 1
     }
 
-    # Verify installation
-    if (Test-CommandExists $toolName) {
-        Write-Success "$toolName installed successfully"
-    } else {
-        Write-Err "$toolName installation failed. Please install manually and retry."
-        Write-Err "You may need to restart your terminal or add the tool to your PATH."
+    if (-not (Test-CommandExists $toolName)) {
+        Write-Err "$toolName installation failed. Please install it manually and retry."
         exit 1
     }
 }
 
-function Compile {
-    # Backend deps
-    if (Test-Path $PY_DIR) {
-        Write-Info "Sync Python dependencies (uv sync)..."
-        Push-Location $PY_DIR
-        try {
-            & uv sync --group dev
-            & uv run python -m histock.server.db.init_db
-            Write-Success "Python dependencies synced"
-        } catch {
-            Write-Err "Failed to sync Python dependencies: $_"
-            exit 1
-        } finally {
-            Pop-Location
-        }
-    } else {
-        Write-Warn "Backend directory not found: $PY_DIR. Skipping"
-    }
-
-    # Frontend deps
-    if (Test-Path $FRONTEND_DIR) {
-        Write-Info "Install frontend dependencies (bun install)..."
-        Push-Location $FRONTEND_DIR
-        try {
-            bun install
-            Write-Success "Frontend dependencies installed"
-        } catch {
-            Write-Err "Failed to install frontend dependencies: $_"
-            exit 1
-        } finally {
-            Pop-Location
-        }
-    } else {
-        Write-Warn "Frontend directory not found: $FRONTEND_DIR. Skipping"
-    }
-}
-
-function Start-Backend {
-    if (-not (Test-Path $PY_DIR)) {
-        Write-Warn "Backend directory not found; skipping backend start"
+function Ensure-Rust {
+    if (Test-CommandExists "cargo") {
+        $version = & cargo --version 2>$null | Select-Object -First 1
+        Write-Success "cargo is installed ($version)"
         return
     }
-    
-    Write-Info "Starting backend in debug mode (AGENT_DEBUG_MODE=true)..."
-    Push-Location $PY_DIR
+
+    Write-Err "Rust/Cargo is required to build the desktop app."
+    Write-Err "Install it from https://rustup.rs/ and retry."
+    exit 1
+}
+
+function Prepare-Dependencies {
+    Write-Info "Sync Python dependencies..."
+    Push-Location $SCRIPT_DIR
     try {
-        # Set debug mode for local development
-        $env:AGENT_DEBUG_MODE = "true"
-        & uv run python -m histock.server.main
-    } catch {
-        Write-Err "Failed to start backend: $_"
+        & uv sync --group dev
+        & uv run python -m histock.server.db.init_db
+        Write-Success "Python dependencies ready"
     } finally {
         Pop-Location
     }
-}
 
-function Start-Frontend {
     if (-not (Test-Path $FRONTEND_DIR)) {
-        Write-Warn "Frontend directory not found; skipping frontend start"
-        return
+        Write-Err "Desktop UI directory not found: $FRONTEND_DIR"
+        exit 1
     }
-    
-    Write-Info "Starting frontend dev server (bun run dev)..."
+
+    Write-Info "Install desktop UI dependencies..."
     Push-Location $FRONTEND_DIR
     try {
-        # Try to find the actual bun.exe first
-        $bunExe = "$env:USERPROFILE\.bun\bin\bun.exe"
-        $bunPath = $null
-        
-        if (Test-Path $bunExe) {
-            $bunPath = $bunExe
-            Write-Info "Using bun at: $bunPath"
-            $script:FRONTEND_PROCESS = Start-Process -FilePath $bunPath -ArgumentList "run", "dev" -NoNewWindow -PassThru
-        } else {
-            # Fallback: get command and handle .ps1 scripts
-            $bunCmd = Get-Command "bun" -ErrorAction Stop
-            $resolvedPath = $bunCmd.Source
-            
-            if ([System.IO.Path]::GetExtension($resolvedPath) -eq ".ps1") {
-                # If it's a PowerShell script, use powershell.exe to execute it
-                Write-Info "Using bun script at: $resolvedPath"
-                $currentDir = Get-Location
-                $script:FRONTEND_PROCESS = Start-Process -FilePath "powershell.exe" `
-                    -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "& { Set-Location '$currentDir'; & '$resolvedPath' run dev }" `
-                    -NoNewWindow -PassThru
-            } else {
-                # Regular executable
-                Write-Info "Using bun at: $resolvedPath"
-                $script:FRONTEND_PROCESS = Start-Process -FilePath $resolvedPath -ArgumentList "run", "dev" -NoNewWindow -PassThru
-            }
-        }
-        
-        Write-Info "Frontend PID: $($script:FRONTEND_PROCESS.Id)"
-    } catch {
-        Write-Err "Failed to start frontend: $_"
-        throw
+        & bun install
+        Write-Success "Desktop UI dependencies ready"
     } finally {
         Pop-Location
     }
 }
 
-function Cleanup {
-    Write-Host ""
-    Write-Info "Stopping services..."
-    
-    if ($script:FRONTEND_PROCESS -and -not $script:FRONTEND_PROCESS.HasExited) {
-        try {
-            Stop-Process -Id $script:FRONTEND_PROCESS.Id -Force -ErrorAction SilentlyContinue
-        } catch {
-            # Ignore errors
-        }
+function Build-Desktop {
+    Write-Info "Building HiStock desktop app..."
+    Push-Location $FRONTEND_DIR
+    try {
+        & bun run desktop:build:debug
+        Write-Success "Desktop app built"
+    } finally {
+        Pop-Location
     }
-    
-    if ($script:BACKEND_PROCESS -and -not $script:BACKEND_PROCESS.HasExited) {
-        try {
-            Stop-Process -Id $script:BACKEND_PROCESS.Id -Force -ErrorAction SilentlyContinue
-        } catch {
-            # Ignore errors
-        }
+}
+
+function Open-Desktop {
+    $exePath = Join-Path $TARGET_DIR "debug\histock.exe"
+    if (Test-Path $exePath) {
+        Write-Info "Opening $exePath"
+        Start-Process -FilePath $exePath
+    } else {
+        Write-Warn "Desktop app built. Open it from: $TARGET_DIR\debug"
     }
-    
-    Write-Success "Stopped"
 }
 
 function Print-Usage {
     Write-Host @"
 Usage: .\start.ps1 [options]
 
-Description:
-  - Checks whether bun and uv are installed; missing tools will be auto-installed via PowerShell scripts.
-  - Then installs backend and frontend dependencies and starts services.
-  - Environment variables are loaded from system path:
-    * macOS: ~/Library/Application Support/HiStock/.env
-    * Linux: ~/.config/histock/.env
-    * Windows: %APPDATA%\HiStock\.env
-  - The .env file will be auto-created from .env.example on first run.
-  - Debug mode is automatically enabled (AGENT_DEBUG_MODE=true) for local development.
-
 Options:
-  -NoFrontend     Start backend only
-  -NoBackend      Start frontend only
-  -Help, -h       Show this help message
+  -BuildOnly      Build the desktop app without opening it
+  -Help, -h       Show help
 "@
 }
 
-# Handle Ctrl+C and cleanup
-Register-EngineEvent PowerShell.Exiting -Action { Cleanup } | Out-Null
 try {
-    # Show help if requested
     if ($Help) {
         Print-Usage
         exit 0
     }
 
-    # Ensure tools are installed
     Ensure-Tool "bun"
     Ensure-Tool "uv"
+    Ensure-Rust
+    Prepare-Dependencies
+    Build-Desktop
 
-    # Compile/install dependencies
-    Compile
-
-    # Start services based on flags
-    if (-not $NoFrontend) {
-        Start-Frontend
-        Start-Sleep -Seconds 5  # Give frontend a moment to start
-    }
-
-    if (-not $NoBackend) {
-        Start-Backend
-    }
-
-    # If frontend is running, wait for it
-    if ($script:FRONTEND_PROCESS -and -not $script:FRONTEND_PROCESS.HasExited) {
-        Write-Info "Services running. Press Ctrl+C to stop..."
-        Wait-Process -Id $script:FRONTEND_PROCESS.Id -ErrorAction SilentlyContinue
+    if (-not $BuildOnly) {
+        Open-Desktop
     }
 } catch {
     Write-Err "An error occurred: $_"
     exit 1
-} finally {
-    Cleanup
 }
-

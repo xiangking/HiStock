@@ -1,7 +1,7 @@
 """Planning service coordinating planner and user input lifecycle.
 
 Enhancement: supports "planner passthrough" agents. When a target agent is
-marked as passthrough (flag captured by RemoteConnections at startup), the
+marked as passthrough (flag captured by LocalAgentRegistry at startup), the
 planner will skip running the LLM planning agent and directly synthesize a
 single-task ExecutionPlan that hands the user's query to the specified agent.
 """
@@ -12,7 +12,7 @@ import asyncio
 from datetime import datetime
 from typing import Awaitable, Callable, Dict, Optional
 
-from histock.core.agent.connect import RemoteConnections
+from histock.core.agent.runtime import LocalAgentRegistry, get_local_agent_registry
 from histock.core.plan.models import ExecutionPlan
 from histock.core.plan.planner import (
     ExecutionPlanner,
@@ -55,12 +55,12 @@ class PlanService:
 
     def __init__(
         self,
-        agent_connections: RemoteConnections,
+        agent_registry: LocalAgentRegistry | None = None,
         execution_planner: ExecutionPlanner | None = None,
         user_input_registry: UserInputRegistry | None = None,
     ) -> None:
-        self._agent_connections = agent_connections
-        self._planner = execution_planner or ExecutionPlanner(agent_connections)
+        self._agent_registry = agent_registry or get_local_agent_registry()
+        self._planner = execution_planner or ExecutionPlanner(self._agent_registry)
         self._input_registry = user_input_registry or UserInputRegistry()
 
     @property
@@ -97,7 +97,7 @@ class PlanService:
         if agent_name:
             try:
                 is_passthrough = bool(
-                    self._agent_connections.is_planner_passthrough(agent_name)
+                    self._agent_registry.is_planner_passthrough(agent_name)
                 )
             except Exception:
                 is_passthrough = False

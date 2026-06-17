@@ -26,7 +26,7 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useBoardroomStore } from "@/stores/boardroom";
+import { useBoardroomStore } from "@/store/boardroom";
 
 // Predefined debate topics - keys for i18n
 const PREDEFINED_TOPIC_KEYS = [

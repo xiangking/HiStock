@@ -40,11 +40,15 @@ pub fn run() {
                 }
             };
 
-            if let Err(e) = manager.start_all() {
-                log::error!("❌ Failed to start backend: {e:#}");
-            }
-
             app.manage(manager);
+
+            let backend_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let manager = backend_handle.state::<BackendManager>();
+                if let Err(e) = manager.start_all() {
+                    log::error!("❌ Failed to start backend: {e:#}");
+                }
+            });
 
             Ok(())
         })

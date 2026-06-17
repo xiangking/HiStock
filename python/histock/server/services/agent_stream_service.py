@@ -1,13 +1,10 @@
-"""
-Agent stream service for handling streaming agent interactions.
-"""
+"""Agent stream service for handling streaming agent interactions."""
 
 import asyncio
 from typing import AsyncGenerator, Optional
 
 from loguru import logger
 
-from histock.core.agent.connect import RemoteConnections
 from histock.core.coordinate.orchestrator import AgentOrchestrator
 from histock.core.task.executor import TaskExecutor
 from histock.core.task.locator import get_task_service
@@ -16,29 +13,6 @@ from histock.core.types import UserInput, UserInputMetadata
 from histock.utils.uuid import generate_conversation_id
 
 _TASK_AUTORESTART_STARTED = False
-_AGENT_CLASSES_PRELOADED = False
-
-
-def _preload_agent_classes_once() -> None:
-    """Preload local agent classes once to avoid Windows import lock deadlocks.
-
-    This must run in the main thread before any async operations that might
-    trigger imports in worker threads. Safe to call multiple times.
-    """
-    global _AGENT_CLASSES_PRELOADED
-    if _AGENT_CLASSES_PRELOADED:
-        return
-    _AGENT_CLASSES_PRELOADED = True
-
-    try:
-        logger.info("Preloading local agent classes...")
-        rc = RemoteConnections()
-        rc.preload_local_agent_classes(
-            names=["GridStrategyAgent", "PromptBasedStrategyAgent", "quantitative_agent", "NewsAgent", "ResearchAgent"]
-        )
-        logger.info("✓ Local agent classes preloaded")
-    except Exception as e:
-        logger.warning(f"✗ Failed to preload local agent classes: {e}")
 
 
 class AgentStreamService:
@@ -46,10 +20,6 @@ class AgentStreamService:
 
     def __init__(self):
         """Initialize the agent stream service."""
-        # Preload agent classes before creating orchestrator to avoid
-        # Windows import lock deadlocks when using thread pools
-        _preload_agent_classes_once()
-
         self.orchestrator = AgentOrchestrator()
         logger.info("Agent stream service initialized")
 

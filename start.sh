@@ -1,37 +1,31 @@
 #!/bin/bash
 set -Eeuo pipefail
 
-# Simple project launcher with auto-install for bun and uv
-# - macOS: use Homebrew to install missing tools
-# - other OS: print guidance
+# Desktop launcher for HiStock.
+# Builds the Tauri desktop app and opens it. The desktop app owns the local
+# Python backend lifecycle.
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}" )" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FRONTEND_DIR="$SCRIPT_DIR/frontend"
-PY_DIR="$SCRIPT_DIR"
+TARGET_DIR="$SCRIPT_DIR/.tauri-target"
 
-BACKEND_PID=""
-FRONTEND_PID=""
-
-info()  { echo "[INFO]  $*"; }
-success(){ echo "[ OK ]  $*"; }
-warn()  { echo "[WARN]  $*"; }
+info() { echo "[INFO]  $*"; }
+success() { echo "[ OK ]  $*"; }
+warn() { echo "[WARN]  $*"; }
 error() { echo "[ERR ]  $*" 1>&2; }
 
 command_exists() { command -v "$1" >/dev/null 2>&1; }
 
 ensure_brew_on_macos() {
-  if [[ "${OSTYPE:-}" == darwin* ]]; then
-    if ! command_exists brew; then
-      error "Homebrew is not installed. Please install Homebrew: https://brew.sh/"
-      error "Example install: /bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
-      exit 1
-    fi
+  if [[ "${OSTYPE:-}" == darwin* ]] && ! command_exists brew; then
+    error "Homebrew is not installed. Please install Homebrew first: https://brew.sh/"
+    exit 1
   fi
 }
 
 ensure_tool() {
-  local tool_name="$1"; shift
-  local brew_formula="$1"; shift || true
+  local tool_name="$1"
+  local brew_formula="${2:-$1}"
 
   if command_exists "$tool_name"; then
     success "$tool_name is installed ($($tool_name --version 2>/dev/null | head -n1 || echo version unknown))"
@@ -45,143 +39,118 @@ ensure_tool() {
       brew install "$brew_formula"
       ;;
     Linux)
-      info "Detected Linux, auto-installing $tool_name..."
       if [[ "$tool_name" == "bun" ]]; then
+        info "Installing bun..."
         curl -fsSL https://bun.sh/install | bash
-        # Add Bun default install dir to PATH (current process only)
-        if ! command_exists bun && [[ -x "$HOME/.bun/bin/bun" ]]; then
-          export PATH="$HOME/.bun/bin:$PATH"
-        fi
+        [[ -x "$HOME/.bun/bin/bun" ]] && export PATH="$HOME/.bun/bin:$PATH"
       elif [[ "$tool_name" == "uv" ]]; then
+        info "Installing uv..."
         curl -LsSf https://astral.sh/uv/install.sh | sh
-        # Add uv default install dir to PATH (current process only)
-        if ! command_exists uv && [[ -x "$HOME/.local/bin/uv" ]]; then
-          export PATH="$HOME/.local/bin:$PATH"
-        fi
+        [[ -x "$HOME/.local/bin/uv" ]] && export PATH="$HOME/.local/bin:$PATH"
       else
-        warn "Unknown tool: $tool_name"
+        error "$tool_name is required. Please install it and retry."
+        exit 1
       fi
       ;;
     *)
-      warn "$tool_name not installed. Auto-install is not provided on this OS. Please install manually and retry."
+      error "$tool_name is required. Please install it and retry."
       exit 1
       ;;
   esac
 
-  if command_exists "$tool_name"; then
-    success "$tool_name installed successfully"
-  else
-    error "$tool_name installation failed. Please install manually and retry."
+  if ! command_exists "$tool_name"; then
+    error "$tool_name installation failed. Please install it manually and retry."
     exit 1
   fi
 }
 
-compile() {
-  # Backend deps
-  info "Sync Python dependencies (uv sync)..."
+ensure_rust() {
+  if command_exists cargo; then
+    success "cargo is installed ($(cargo --version 2>/dev/null | head -n1 || echo version unknown))"
+    return 0
+  fi
+
+  error "Rust/Cargo is required to build the desktop app."
+  error "Install it from https://rustup.rs/ and retry."
+  exit 1
+}
+
+prepare_dependencies() {
+  info "Sync Python dependencies..."
   uv sync --group dev
-  uv run python -m playwright install --with-deps chromium
   uv run python -m histock.server.db.init_db
-  success "Python dependencies synced"
+  success "Python dependencies ready"
 
-  # Frontend deps
-  if [[ -d "$FRONTEND_DIR" ]]; then
-    info "Install frontend dependencies (bun install)..."
-    (cd "$FRONTEND_DIR" && bun install)
-    success "Frontend dependencies installed"
-  else
-    warn "Frontend directory not found: $FRONTEND_DIR. Skipping"
-  fi
-}
-
-start_backend() {
-  if [[ ! -d "$PY_DIR" ]]; then
-    warn "Backend directory not found; skipping backend start"
-    return 0
-  fi
-  info "Starting backend in debug mode (AGENT_DEBUG_MODE=true)..."
-  ENV=local_dev AGENT_DEBUG_MODE=true uv run python -m histock.server.main &
-  BACKEND_PID=$!
-  info "Backend PID: $BACKEND_PID"
-}
-
-start_frontend() {
   if [[ ! -d "$FRONTEND_DIR" ]]; then
-    warn "Frontend directory not found; skipping frontend start"
-    return 0
+    error "Desktop UI directory not found: $FRONTEND_DIR"
+    exit 1
   fi
-  info "Starting frontend dev server (bun run dev)..."
-  (
-    cd "$FRONTEND_DIR" && exec bun run dev
-  ) & FRONTEND_PID=$!
-  info "Frontend PID: $FRONTEND_PID"
+
+  info "Install desktop UI dependencies..."
+  (cd "$FRONTEND_DIR" && bun install)
+  success "Desktop UI dependencies ready"
 }
 
-cleanup() {
-  echo
-  info "Stopping services..."
-  if [[ -n "$FRONTEND_PID" ]] && kill -0 "$FRONTEND_PID" 2>/dev/null; then
-    kill "$FRONTEND_PID" 2>/dev/null || true
-  fi
-  if [[ -n "$BACKEND_PID" ]] && kill -0 "$BACKEND_PID" 2>/dev/null; then
-    kill "$BACKEND_PID" 2>/dev/null || true
-  fi
-  success "Stopped"
+build_desktop() {
+  info "Building HiStock desktop app..."
+  (cd "$FRONTEND_DIR" && bun run desktop:build:debug)
+  success "Desktop app built"
 }
 
-trap cleanup EXIT INT TERM
+open_desktop() {
+  case "$(uname -s)" in
+    Darwin)
+      local app_path="$TARGET_DIR/debug/bundle/macos/HiStock.app"
+      if [[ -d "$app_path" ]]; then
+        info "Opening $app_path"
+        open -n "$app_path"
+      else
+        local bin_path="$TARGET_DIR/debug/histock"
+        [[ -x "$bin_path" ]] || { error "Desktop binary not found: $bin_path"; exit 1; }
+        "$bin_path" &
+      fi
+      ;;
+    Linux)
+      local bin_path="$TARGET_DIR/debug/histock"
+      [[ -x "$bin_path" ]] || { error "Desktop binary not found: $bin_path"; exit 1; }
+      "$bin_path" &
+      ;;
+    *)
+      warn "Desktop app built. Open it from: $TARGET_DIR/debug"
+      ;;
+  esac
+}
 
 print_usage() {
   cat <<'EOF'
 Usage: ./start.sh [options]
 
-Description:
-  - Checks whether bun and uv are installed; on macOS, missing tools will be auto-installed via Homebrew.
-  - Then installs backend and frontend dependencies and starts services.
-  - Environment variables are loaded from system path:
-    * macOS: ~/Library/Application Support/HiStock/.env
-    * Linux: ~/.config/histock/.env
-    * Windows: %APPDATA%\HiStock\.env
-  - The .env file will be auto-created from .env.example on first run.
-  - Debug mode is automatically enabled (AGENT_DEBUG_MODE=true) for local development.
-
 Options:
-  --no-frontend   Start backend only
-  --no-backend    Start frontend only
-  -h, --help      Show help
+  --build-only   Build the desktop app without opening it
+  -h, --help     Show help
 EOF
 }
 
 main() {
-  local start_frontend_flag=1
-  local start_backend_flag=1
+  local build_only=0
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --no-frontend) start_frontend_flag=0; shift ;;
-      --no-backend)  start_backend_flag=0; shift ;;
-      -h|--help)     print_usage; exit 0 ;;
+      --build-only) build_only=1; shift ;;
+      -h|--help) print_usage; exit 0 ;;
       *) error "Unknown argument: $1"; print_usage; exit 1 ;;
     esac
   done
 
-  # Ensure tools
   ensure_tool bun oven-sh/bun/bun
   ensure_tool uv uv
+  ensure_rust
+  prepare_dependencies
+  build_desktop
 
-  compile
-
-  if (( start_frontend_flag )); then
-    start_frontend
+  if (( ! build_only )); then
+    open_desktop
   fi
-  sleep 5  # Give frontend a moment to start
-
-  if (( start_backend_flag )); then
-    start_backend
-  fi
-
-  # Wait for background jobs
-  wait
 }
 
 main "$@"

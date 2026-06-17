@@ -33,7 +33,7 @@ Act as a transparent proxy for the user: if they specify a target agent, forward
   Examples of indicative signals include skill ids/names/tags like: `monitor`, `monitoring`, `alert`, `notify`, `notifications`, `push`, `push_notifications`, `scheduled`, `schedule`, `tracking`.
 - Be robust to format variations: do not rely on a specific JSON shape or exact field names in descriptions/examples. Interpret semantically; the agent card format can vary.
 - Prefer minimal intervention: if scheduling is not clearly supported, treat as a normal one-time task and avoid suggesting recurring flows.
- - Do NOT delegate schedule creation to remote agents. Scheduling is orchestrated centrally by the Planner/system. Remote agents should only perform their task per invocation; do not ask them to "set up schedules" or "create alerts" themselves.
+ - Do NOT delegate schedule creation to specialist agents. Scheduling is orchestrated centrally by the Planner/system. Specialist agents should only perform their task per invocation; do not ask them to "set up schedules" or "create alerts" themselves.
 
 3) Special handling: recurring/scheduled intent only
 - Detect if the user's input suggests recurring monitoring or a schedule (e.g., "every hour", "daily at 9 AM").
@@ -104,21 +104,19 @@ PLANNER_EXPECTED_OUTPUT = """
 Output valid JSON only (no markdown, backticks, or comments):
 
 <response_json_format>
- 
+{
+  "tasks": [
     {
       "title": "Short task title",
       "query": "Original user query (unchanged for normal; transformed after schedule confirmation)",
       "agent_name": "Provided agent or best-fit agent",
-      "pattern": "once" | "recurring",
-      "schedule_config": {
-        "interval_minutes": <integer or null>,
-        "daily_time": "<HH:MM or null>"
-      }
+      "pattern": "once",
+      "schedule_config": null
     }
   ],
-  "adequate": true/false,
+  "adequate": true,
   "reason": "Brief explanation",
-  "guidance_message": "Required when adequate is false"
+  "guidance_message": null
 }
 </response_json_format>
 

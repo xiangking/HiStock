@@ -1,19 +1,16 @@
 import BackButton from "@histock/button/back-button";
-import { useTheme } from "next-themes";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router";
 import { useGetStockDetail, useRemoveStockFromWatchlist } from "@/api/stock";
-import TradingViewAdvancedChart from "@/components/tradingview/tradingview-advanced-chart";
 import { Button } from "@/components/ui/button";
-import LinkButton from "@/components/histock/button/link-button";
+import { StockHistoryChart } from "./components/stock-history-chart";
 import StockFundamentals from "./components/stock/stock-fundamentals";
 import StockHeader from "./components/stock/stock-header";
 import type { Route } from "./+types/stock";
 
 function Stock() {
-  const { t, i18n } = useTranslation();
-  const { resolvedTheme } = useTheme();
+  const { t } = useTranslation();
   const { stockId } = useParams<Route.LoaderArgs["params"]>();
   const navigate = useNavigate();
   // Use stockId as ticker to fetch real data from API
@@ -51,13 +48,6 @@ function Stock() {
     );
   }
 
-  // Map internal locale to TradingView locale
-  const getTradingViewLocale = (locale: string) => {
-    if (locale.startsWith("zh")) return "zh";
-    if (locale.startsWith("ja")) return "ja";
-    return "en";
-  };
-
   return (
     <div className="flex h-full flex-col gap-6 bg-card px-8 py-6">
       <div className="flex flex-col gap-4">
@@ -87,15 +77,8 @@ function Stock() {
         )}
       </div>
 
-      <div className="w-full">
-        <TradingViewAdvancedChart
-          ticker={ticker}
-          interval="D"
-          minHeight={500}
-          theme={resolvedTheme === "dark" ? "dark" : "light"}
-          locale={getTradingViewLocale(i18n.language)}
-          timezone="UTC"
-        />
+      <div className="w-full rounded-lg border bg-background p-4">
+        <StockHistoryChart ticker={ticker} className="min-h-[360px]" />
       </div>
 
       {stockDetailData ? (

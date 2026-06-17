@@ -35,3 +35,30 @@ export type CheckModelResult = {
   status?: string;
   error?: string;
 };
+
+export type DataSourceInfo = {
+  id: string;
+  name: string;
+  description: string;
+  free_tier: string;
+  markets: string[];
+  data_types: string[];
+  limitations: string[];
+  docs_url: string;
+  implemented: boolean;
+  requires_api_key: boolean;
+  default_startup_enabled: boolean;
+  startup_enabled: boolean;
+};
+
+export type DataSourceListData = {
+  sources: DataSourceInfo[];
+};
+
+export type StorageSettings = {
+  data_dir: string;
+  default_data_dir: string;
+  config_path: string;
+  exists?: boolean;
+  restart_required?: boolean;
+};

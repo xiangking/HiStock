@@ -1,3 +1,4 @@
+import os
 import threading
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
@@ -77,17 +78,22 @@ class BaoStockAdapter(BaseDataAdapter):
             f"1{Interval.MONTH.value}": "m",
         }
         
-        # Pre-login in background thread for instant first search
-        def _prelogin():
-            try:
-                logger.info("BaoStock pre-logging in...")
-                with _baostock_lock:
-                    self._baostock_login()
-                logger.info("BaoStock pre-login successful")
-            except Exception as e:
-                logger.warning(f"BaoStock pre-login failed: {e}")
-        
-        threading.Thread(target=_prelogin, daemon=True).start()
+        should_prelogin = os.getenv("HISTOCK_BAOSTOCK_PRELOGIN", "").lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        if should_prelogin:
+            def _prelogin():
+                try:
+                    logger.info("BaoStock pre-logging in...")
+                    with _baostock_lock:
+                        self._baostock_login()
+                    logger.info("BaoStock pre-login successful")
+                except Exception as e:
+                    logger.warning(f"BaoStock pre-login failed: {e}")
+
+            threading.Thread(target=_prelogin, daemon=True).start()
 
     def validate_ticker(self, ticker: str) -> bool:
         """Validate if ticker is supported by BaoStock.

@@ -2,12 +2,6 @@
   "general": {
     "title": "一般",
     "description": "設定とアプリケーションの管理。",
-    "account": {
-      "title": "アカウント",
-      "signInDesc": "HiStock AI 機能を開始するにはサインインしてください。",
-      "signOut": "サインアウト",
-      "signIn": "サインイン"
-    },
     "language": {
       "title": "言語と地域",
       "description": "アプリの言語と地域形式を選択してください。",
@@ -56,34 +50,12 @@
       "later": "後で"
     }
   },
-  "auth": {
-    "login": {
-      "title": "サインイン",
-      "tagline": "金融エージェント向けの最初のオープンソースプラットフォーム。",
-      "providers": {
-        "google": "Google",
-        "apple": "Apple"
-      },
-      "actions": {
-        "continueWith": "{{provider}}で続行"
-      },
-      "errors": {
-        "timeout": {
-          "title": "サインインがタイムアウトしました",
-          "description": "もう一度お試しください。"
-        },
-        "failed": {
-          "title": "{{provider}}でのサインインに失敗しました",
-          "description": "情報: {{info}}"
-        }
-      }
-    }
-  },
   "settings": {
     "title": "設定",
     "nav": {
       "models": "モデル",
       "general": "一般",
+      "dataSources": "データソース",
       "memory": "メモリ"
     },
     "models": {
@@ -118,6 +90,37 @@
       "loading": "読み込み中...",
       "noMemories": "メモリはまだありません",
       "delete": "削除"
+    },
+    "dataSources": {
+      "title": "データソース",
+      "description": "ローカルデスクトップバックエンドで使用する無料の市場データソースを管理します。起動設定の変更は、次回バックエンド起動時に反映されます。",
+      "noticeTitle": "無料データソース方針",
+      "noticeDescription": "無料データソースは個人研究に便利ですが、上流サイトや無料 API は遅延、制限、一時停止が起きる場合があります。HiStock はローカルキャッシュとフォールバックで停止感を減らします。",
+      "noApiKey": "API キー不要",
+      "planned": "予定",
+      "startupEnabled": "起動時に有効",
+      "markets": "市場",
+      "dataTypes": "データ",
+      "limitations": "説明",
+      "defaultState": "既定の起動状態を使用",
+      "customState": "カスタム起動状態を保存済み",
+      "docs": "ドキュメント",
+      "sources": {
+        "tdx_local": {
+          "name": "ローカル TDX",
+          "description": "TongDaXin の .day ファイルから構築するローカル DuckDB A 株日足データベースです。",
+          "freeTier": "無料・キー不要",
+          "dataTypes": {
+            "Daily prices": "日足価格",
+            "Historical prices": "履歴価格",
+            "Local validation": "ローカル検証"
+          },
+          "limitations": {
+            "0": "終値ベースの日足データであり、真のリアルタイム価格ソースではありません。",
+            "1": "初回の TDX 日足パッケージ取り込み後にローカルデータが利用できます。"
+          }
+        }
+      }
     }
   },
   "common": {
@@ -128,7 +131,6 @@
   "nav": {
     "home": "ホーム",
     "strategy": "戦略",
-    "ranking": "ランキング",
     "market": "マーケット",
     "setting": "設定"
   },
@@ -221,8 +223,7 @@
       "next": "次へ",
       "confirm": "確認",
       "publish": "公開",
-      "shareToSocial": "SNSでシェア",
-      "shareToRanking": "ランキングでシェア"
+      "shareToSocial": "SNSでシェア"
     },
     "portfolio": {
       "title": "ポートフォリオ価値履歴",
@@ -393,19 +394,6 @@
         "tradingFee": "取引手数料",
         "reasoning": "推論"
       }
-    }
-  },
-  "rank": {
-    "title": "収益ランキング",
-    "table": {
-      "rank": "順位",
-      "user": "ユーザー",
-      "pnl": "損益",
-      "strategy": "戦略",
-      "exchange": "取引所",
-      "model": "モデル",
-      "details": "詳細",
-      "loading": "読み込み中..."
     }
   },
   "home": {

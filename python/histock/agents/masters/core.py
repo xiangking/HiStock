@@ -4,15 +4,14 @@ This module defines the functional MasterAgent that inherits from QuantitativeAn
 It wraps the MasterPersona and enables the agent to use factor analysis tools autonomously.
 """
 
-from typing import Any, AsyncGenerator, Dict, Optional, List
+from typing import Any, AsyncGenerator, Dict, Optional
 
 from loguru import logger
-from agno.agent import Agent
 
 from histock.agents.quantitative_agent.core import QuantitativeAnalysisAgent
-from histock.agents.masters.models import MasterAgentData, MasterPersona
+from histock.agents.masters.models import MasterPersona
 from histock.core.agent.responses import streaming
-from histock.core.types import StreamResponse
+from histock.core.types import AgentStreamEvent
 
 class MasterAgent(QuantitativeAnalysisAgent):
     """
@@ -66,7 +65,7 @@ class MasterAgent(QuantitativeAnalysisAgent):
         conversation_id: str,
         task_id: str,
         dependencies: Optional[Dict] = None,
-    ) -> AsyncGenerator[StreamResponse, None]:
+    ) -> AsyncGenerator[AgentStreamEvent, None]:
         """
         Stream response from the Master Agent.
         Overrides QuantitativeAnalysisAgent.stream to ensure proper persona handling.
